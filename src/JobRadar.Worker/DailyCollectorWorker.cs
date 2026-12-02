@@ -1,10 +1,11 @@
+using JobRadar.Business.Collectors;
 using JobRadar.Business.Services;
 
 namespace JobRadar.Worker;
 
 public class DailyCollectorWorker(IServiceScopeFactory scopes, ILogger<DailyCollectorWorker> log) : BackgroundService
 {
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(15);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -14,7 +15,16 @@ public class DailyCollectorWorker(IServiceScopeFactory scopes, ILogger<DailyColl
             try
             {
                 using var scope = scopes.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<JobIngestService>().RunIfDueAsync(stoppingToken);
+                var ingest = scope.ServiceProvider.GetRequiredService<JobIngestService>();
+                foreach (var collector in scope.ServiceProvider.GetServices<IJobCollector>())
+                {
+                    // One collector failing must not stop the others.
+                    try { await ingest.RunIfDueAsync(collector, stoppingToken); }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        log.LogError(e, "{Source} tick failed", collector.Source);
+                    }
+                }
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

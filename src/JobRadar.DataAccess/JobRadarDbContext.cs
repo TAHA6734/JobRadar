@@ -7,6 +7,7 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
 {
     public DbSet<JobPosting> JobPostings => Set<JobPosting>();
     public DbSet<CollectorRun> CollectorRuns => Set<CollectorRun>();
+    public DbSet<ProcessedEmail> ProcessedEmails => Set<ProcessedEmail>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -21,6 +22,12 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.Category).HasMaxLength(50);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(30);
             e.HasIndex(x => new { x.Source, x.ExternalId }).IsUnique();
+        });
+        b.Entity<ProcessedEmail>(e =>
+        {
+            e.Property(x => x.MessageId).HasMaxLength(100);
+            e.Property(x => x.Source).HasMaxLength(50);
+            e.HasIndex(x => x.MessageId).IsUnique();
         });
         b.Entity<CollectorRun>(e =>
         {

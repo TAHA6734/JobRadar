@@ -1,5 +1,6 @@
 using JobRadar.Business.Collectors;
 using JobRadar.Business.Collectors.JSearch;
+using JobRadar.Business.Collectors.LinkedInEmail;
 using JobRadar.Business.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -19,6 +20,14 @@ public static class ServiceCollectionExtensions
             http.DefaultRequestHeaders.Add("x-rapidapi-host", http.BaseAddress.Host);
         });
         services.AddScoped<JobIngestService>();
+        return services;
+    }
+
+    /// <summary>Registers the Gmail LinkedIn-alert collector. Bind GmailOptions separately.</summary>
+    public static IServiceCollection AddGmailCollection(this IServiceCollection services)
+    {
+        services.AddSingleton<GmailAuth>();
+        services.AddScoped<IJobCollector, GmailCollector>();
         return services;
     }
 }

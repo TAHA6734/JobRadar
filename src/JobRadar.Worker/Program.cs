@@ -1,5 +1,6 @@
 using JobRadar.Business;
 using JobRadar.Business.Collectors.JSearch;
+using JobRadar.Business.Collectors.LinkedInEmail;
 using JobRadar.DataAccess;
 using JobRadar.Worker;
 
@@ -15,6 +16,23 @@ builder.Services.AddOptions<JSearchOptions>()
 builder.Services.AddDataAccess(builder.Configuration.GetConnectionString("JobRadarDb")
     ?? throw new InvalidOperationException("ConnectionStrings:JobRadarDb is missing"));
 builder.Services.AddJobCollection();
+builder.Services.AddOptions<GmailOptions>().Bind(builder.Configuration.GetSection(GmailOptions.Section));
+if (string.IsNullOrWhiteSpace(builder.Configuration[$"{GmailOptions.Section}:CredentialsPath"]))
+    Console.WriteLine("Gmail:CredentialsPath is not set; Gmail collector disabled (JSearch only).");
+else
+    builder.Services.AddGmailCollection();
 builder.Services.AddHostedService<DailyCollectorWorker>();
 
-builder.Build().Run();
+var host = builder.Build();
+
+// One-off interactive OAuth login: dotnet run --project src/JobRadar.Worker -- gmail-login
+if (args.Contains("gmail-login"))
+{
+    var auth = host.Services.GetService<GmailAuth>()
+        ?? throw new InvalidOperationException("Set Gmail:CredentialsPath and Gmail:TokenDirectory with dotnet user-secrets first.");
+    await auth.LoginInteractiveAsync(CancellationToken.None);
+    Console.WriteLine("Gmail token saved.");
+    return;
+}
+
+host.Run();

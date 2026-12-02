@@ -9,6 +9,8 @@ public class JSearchCollector(HttpClient http, IOptions<JSearchOptions> options,
     : IJobCollector
 {
     public string Source => JSearchMapper.Source;
+    public TimeSpan MinInterval => TimeSpan.FromHours(24);
+    public int? MonthlyRequestLimit => JSearchOptions.MonthlyRequestLimit;
 
     /// <summary>Relative to the HttpClient BaseAddress (which must end with '/').</summary>
     public static string BuildUrl(JSearchOptions o, string query) =>

@@ -1,5 +1,4 @@
 using JobRadar.Business.Collectors;
-using JobRadar.Business.Collectors.JSearch;
 using JobRadar.DataAccess;
 using JobRadar.Entity;
 using Microsoft.EntityFrameworkCore;
@@ -7,32 +6,33 @@ using Microsoft.Extensions.Logging;
 
 namespace JobRadar.Business.Services;
 
-public class JobIngestService(JobRadarDbContext db, IJobCollector collector, ILogger<JobIngestService> log)
+public class JobIngestService(JobRadarDbContext db, ILogger<JobIngestService> log)
 {
-    public static readonly TimeSpan MinInterval = TimeSpan.FromHours(24);
-
-    /// <summary>Runs the collector if it is due and the monthly quota allows. Returns true if it ran.</summary>
-    public async Task<bool> RunIfDueAsync(CancellationToken ct, DateTime? now = null)
+    /// <summary>Runs the collector if it is due and its monthly quota allows. Returns true if it ran.</summary>
+    public async Task<bool> RunIfDueAsync(IJobCollector collector, CancellationToken ct, DateTime? now = null)
     {
         var utcNow = now ?? DateTime.UtcNow;
         var source = collector.Source;
 
         var last = await db.CollectorRuns.Where(r => r.Source == source)
             .MaxAsync(r => (DateTime?)r.RanAt, ct);
-        if (last is not null && utcNow - last < MinInterval)
+        if (last is not null && utcNow - last < collector.MinInterval)
         {
             log.LogDebug("{Source} last ran at {Last:u}, skipping", source, last);
             return false;
         }
 
-        var monthStart = new DateTime(utcNow.Year, utcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        var used = await db.CollectorRuns.Where(r => r.Source == source && r.RanAt >= monthStart)
-            .SumAsync(r => r.RequestCount, ct);
-        if (used > JSearchOptions.MonthlyRequestLimit)
+        if (collector.MonthlyRequestLimit is { } limit)
         {
-            log.LogWarning("{Source} monthly request total {Used} exceeds {Limit}; not calling the API",
-                source, used, JSearchOptions.MonthlyRequestLimit);
-            return false;
+            var monthStart = new DateTime(utcNow.Year, utcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            var used = await db.CollectorRuns.Where(r => r.Source == source && r.RanAt >= monthStart)
+                .SumAsync(r => r.RequestCount, ct);
+            if (used > limit)
+            {
+                log.LogWarning("{Source} monthly request total {Used} exceeds {Limit}; not calling the API",
+                    source, used, limit);
+                return false;
+            }
         }
 
         var run = new CollectorRun { Source = source, RanAt = utcNow };
@@ -50,6 +50,12 @@ public class JobIngestService(JobRadarDbContext db, IJobCollector collector, ILo
 
             db.JobPostings.AddRange(fresh);
             run.Inserted = fresh.Count;
+
+            // Saved in the same SaveChanges as the jobs: a failed save leaves the mails unprocessed.
+            db.ProcessedEmails.AddRange((result.ProcessedMessages ?? []).Select(m => new ProcessedEmail
+            {
+                MessageId = m.Id, Source = source, ProcessedAt = utcNow, JobsFound = m.JobsFound
+            }));
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -57,9 +63,22 @@ public class JobIngestService(JobRadarDbContext db, IJobCollector collector, ILo
             run.Error = e.Message;
         }
 
-        // Always record the run (even on failure) so a failing run is not retried hourly and burns quota.
+        // Always record the run (even on failure) so a failing run is not retried before MinInterval.
         db.CollectorRuns.Add(run);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e)
+        {
+            // Drop the failed batch but still record the run, otherwise the API would be re-called every tick.
+            log.LogError(e, "{Source} saving jobs failed", source);
+            db.ChangeTracker.Clear();
+            run.Inserted = 0;
+            run.Error = "SAVE_FAILED: " + e.GetBaseException().Message;
+            db.CollectorRuns.Add(run);
+            await db.SaveChangesAsync(ct);
+        }
         log.LogInformation("{Source} run done: {Requests} requests, {Fetched} fetched, {Inserted} inserted",
             source, run.RequestCount, run.Fetched, run.Inserted);
         return true;
