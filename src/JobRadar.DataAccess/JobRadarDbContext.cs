@@ -22,6 +22,12 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.Category).HasMaxLength(50);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(30);
             e.HasIndex(x => new { x.Source, x.ExternalId }).IsUnique();
+            e.Property(x => x.CanonicalKey).HasMaxLength(100);
+            // Filtered: rows not yet backfilled (NULL key) never collide; see JobReprocessService.
+            e.HasIndex(x => x.CanonicalKey).IsUnique().HasFilter("[CanonicalKey] IS NOT NULL");
+            e.Property(x => x.SeenInSources).HasMaxLength(200);
+            e.Property(x => x.FilterStatus).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FilterReason).HasMaxLength(300);
         });
         b.Entity<ProcessedEmail>(e =>
         {

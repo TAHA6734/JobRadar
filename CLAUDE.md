@@ -27,7 +27,7 @@ Showcase project: it must demonstrate deliberate AI engineering
 - JSearch (RapidAPI): FREE tier = 200 requests/month
   → run ONCE per day, max 6 queries, date_posted=3days. Never loop/paginate.
 - JSearch data quirks: `job_country` is unreliable (shows "US" for Istanbul) → use `job_location`;
-  `job_uid` equals the LinkedIn job id → use it for cross-source dedup.
+  `job_uid` equals the LinkedIn job id only for LinkedIn-published jobs → for dedup use the id parsed from `ExternalUrl` (CanonicalKey).
 - Gmail: LinkedIn alert emails, every 3h, scope gmail.readonly only.
   OAuth credentials file lives OUTSIDE the repo: C:\Users\ttaha\secrets\jobradar\credentials.json
   (path read from user-secrets). Testing-mode tokens expire after 7 days → handle gracefully.
@@ -41,11 +41,18 @@ Showcase project: it must demonstrate deliberate AI engineering
 - Prompts live in `/prompts` as versioned text files, not hardcoded strings
 - Every LLM call logs model, input/output tokens, estimated cost
 - Small, focused commits; one phase at a time
+- After changing `Filter` rules in appsettings, run `-- reprocess` to re-apply them to existing rows
 
 ## Phases
 1. Solution skeleton + Entity/DataAccess + JSearchCollector + Worker → jobs saved to DB
 2. GmailCollector + LinkedIn alert email parser (+ unit tests with sample emails)
-3. Dedup + rule-based filter
+3. Cross-source dedup + rule-based filter + `reprocess`
+   - CanonicalKey (unique): LinkedIn id → `li:{id}` (LinkedInEmail, or JSearch with a linkedin.com/jobs/view URL), else `js:{ExternalId}`.
+     Existing row is enriched (fill empty fields, oldest PostedAt, SeenInSources, LastSeenAt), never overwritten.
+   - Filter rules live in appsettings `Filter` (not in code). Rows are marked, never deleted:
+     FilterStatus (Pending/Passed/Rejected), FilterReason (Turkish), IsInternship. No location filter.
+     Title blacklist; years-of-experience rule (MinYearsToReject=2) skipped by title/description whitelist or a "0-N years" range.
+   - `dotnet run --project src/JobRadar.Worker -- reprocess [--dry-run]`: backfill keys, merge duplicates, re-apply filter.
 4. LLM classifier (isNewGradFriendly, category, fitScore, summary, reasoning)
    + labeled eval set (precision/recall/F1 report)
    categories: Backend/.NET, Frontend, Full-stack, AI/ML, Game, Embedded, Other

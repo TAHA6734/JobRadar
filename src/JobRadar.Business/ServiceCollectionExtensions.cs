@@ -20,6 +20,7 @@ public static class ServiceCollectionExtensions
             http.DefaultRequestHeaders.Add("x-rapidapi-host", http.BaseAddress.Host);
         });
         services.AddScoped<JobIngestService>();
+        services.AddScoped<JobReprocessService>();
         return services;
     }
 

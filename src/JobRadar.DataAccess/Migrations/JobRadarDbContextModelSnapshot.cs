@@ -65,6 +65,10 @@ namespace JobRadar.DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("CanonicalKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<string>("Category")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -89,11 +93,29 @@ namespace JobRadar.DataAccess.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("FilterReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("FilterStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("FirstSeenAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("FitScore")
                         .HasColumnType("int");
 
+                    b.Property<bool>("IsInternship")
+                        .HasColumnType("bit");
+
                     b.Property<bool?>("IsNewGradFriendly")
                         .HasColumnType("bit");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("Location")
                         .IsRequired()
@@ -105,6 +127,11 @@ namespace JobRadar.DataAccess.Migrations
 
                     b.Property<string>("Reasoning")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SeenInSources")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("Source")
                         .IsRequired()
@@ -125,6 +152,10 @@ namespace JobRadar.DataAccess.Migrations
                         .HasColumnType("nvarchar(500)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CanonicalKey")
+                        .IsUnique()
+                        .HasFilter("[CanonicalKey] IS NOT NULL");
 
                     b.HasIndex("Source", "ExternalId")
                         .IsUnique();

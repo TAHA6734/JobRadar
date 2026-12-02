@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="10.0.*" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
@@ -24,6 +26,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Tests run the filter against the real Filter section of the worker config. -->
+    <Content Include="../../src/JobRadar.Worker/appsettings.json" Link="worker-appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../fixtures/*.*" Link="fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

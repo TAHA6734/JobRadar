@@ -21,4 +21,16 @@ public class JobPosting
     public string? Reasoning { get; set; }
 
     public JobStatus Status { get; set; } = JobStatus.Yeni;
+
+    /// <summary>"li:{linkedinId}" or "js:{externalId}". Null only before the first `reprocess` after the phase 3 migration.</summary>
+    public string? CanonicalKey { get; set; }
+    /// <summary>Comma separated, e.g. "JSearch,LinkedInEmail".</summary>
+    public string SeenInSources { get; set; } = "";
+    public DateTime FirstSeenAt { get; set; }
+    public DateTime LastSeenAt { get; set; }
+
+    // Rule filter result (phase 3). Rows are marked, never deleted.
+    public FilterStatus FilterStatus { get; set; } = FilterStatus.Pending;
+    public string? FilterReason { get; set; }
+    public bool IsInternship { get; set; }
 }

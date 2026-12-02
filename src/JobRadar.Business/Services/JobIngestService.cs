@@ -1,12 +1,16 @@
 using JobRadar.Business.Collectors;
+using JobRadar.Business.Dedup;
+using JobRadar.Business.Filtering;
 using JobRadar.DataAccess;
 using JobRadar.Entity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace JobRadar.Business.Services;
 
-public class JobIngestService(JobRadarDbContext db, ILogger<JobIngestService> log)
+public class JobIngestService(
+    JobRadarDbContext db, IOptions<FilterOptions> filter, ILogger<JobIngestService> log)
 {
     /// <summary>Runs the collector if it is due and its monthly quota allows. Returns true if it ran.</summary>
     public async Task<bool> RunIfDueAsync(IJobCollector collector, CancellationToken ct, DateTime? now = null)
@@ -19,6 +23,13 @@ public class JobIngestService(JobRadarDbContext db, ILogger<JobIngestService> lo
         if (last is not null && utcNow - last < collector.MinInterval)
         {
             log.LogDebug("{Source} last ran at {Last:u}, skipping", source, last);
+            return false;
+        }
+
+        // Rows without a CanonicalKey (before the first `reprocess`) would be duplicated by new ingests.
+        if (await db.JobPostings.AnyAsync(j => j.CanonicalKey == null, ct))
+        {
+            log.LogWarning("{Source} skipped: JobPostings without CanonicalKey exist. Run: dotnet run --project src/JobRadar.Worker -- reprocess", source);
             return false;
         }
 
@@ -36,6 +47,7 @@ public class JobIngestService(JobRadarDbContext db, ILogger<JobIngestService> lo
         }
 
         var run = new CollectorRun { Source = source, RanAt = utcNow };
+        var updated = 0;
         try
         {
             var result = await collector.CollectAsync(ct);
@@ -43,13 +55,7 @@ public class JobIngestService(JobRadarDbContext db, ILogger<JobIngestService> lo
             run.Fetched = result.Jobs.Count;
             run.Error = result.Error;
 
-            var ids = result.Jobs.Select(j => j.ExternalId).ToList();
-            var existing = (await db.JobPostings.Where(j => j.Source == source && ids.Contains(j.ExternalId))
-                .Select(j => j.ExternalId).ToListAsync(ct)).ToHashSet();
-            var fresh = result.Jobs.Where(j => !existing.Contains(j.ExternalId)).ToList();
-
-            db.JobPostings.AddRange(fresh);
-            run.Inserted = fresh.Count;
+            (run.Inserted, updated) = await UpsertAsync(result.Jobs, source, utcNow, ct);
 
             // Saved in the same SaveChanges as the jobs: a failed save leaves the mails unprocessed.
             db.ProcessedEmails.AddRange((result.ProcessedMessages ?? []).Select(m => new ProcessedEmail
@@ -79,8 +85,40 @@ public class JobIngestService(JobRadarDbContext db, ILogger<JobIngestService> lo
             db.CollectorRuns.Add(run);
             await db.SaveChangesAsync(ct);
         }
-        log.LogInformation("{Source} run done: {Requests} requests, {Fetched} fetched, {Inserted} inserted",
-            source, run.RequestCount, run.Fetched, run.Inserted);
+        log.LogInformation("{Source} run done: {Requests} requests, {Fetched} fetched, {Inserted} inserted, {Updated} enriched",
+            source, run.RequestCount, run.Fetched, run.Inserted, updated);
         return true;
+    }
+
+    /// <summary>New postings are inserted; ones whose CanonicalKey exists are enriched (also within the batch).</summary>
+    private async Task<(int Inserted, int Updated)> UpsertAsync(
+        List<JobPosting> jobs, string source, DateTime now, CancellationToken ct)
+    {
+        foreach (var j in jobs) j.CanonicalKey = CanonicalKey.For(j.Source, j.ExternalId, j.ExternalUrl);
+
+        var keys = jobs.Select(j => j.CanonicalKey!).Distinct().ToList();
+        var byKey = (await db.JobPostings.Where(j => keys.Contains(j.CanonicalKey!)).ToListAsync(ct))
+            .ToDictionary(j => j.CanonicalKey!);
+
+        var inserted = 0;
+        var updated = new HashSet<string>();
+        foreach (var job in jobs)
+        {
+            if (byKey.TryGetValue(job.CanonicalKey!, out var existing))
+            {
+                JobMerger.Enrich(existing, job, source, now);
+                JobFilter.Apply(existing, filter.Value); // a new description can change the outcome
+                if (existing.Id != 0) updated.Add(existing.CanonicalKey!);
+                continue;
+            }
+
+            job.SeenInSources = source;
+            job.FirstSeenAt = job.LastSeenAt = now;
+            JobFilter.Apply(job, filter.Value);
+            db.JobPostings.Add(job);
+            byKey[job.CanonicalKey!] = job;
+            inserted++;
+        }
+        return (inserted, updated.Count);
     }
 }

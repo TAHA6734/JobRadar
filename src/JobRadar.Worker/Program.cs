@@ -1,6 +1,8 @@
 using JobRadar.Business;
 using JobRadar.Business.Collectors.JSearch;
 using JobRadar.Business.Collectors.LinkedInEmail;
+using JobRadar.Business.Filtering;
+using JobRadar.Business.Services;
 using JobRadar.DataAccess;
 using JobRadar.Worker;
 
@@ -11,6 +13,11 @@ builder.Services.AddOptions<JSearchOptions>()
     .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey),
         "JSearch:ApiKey is missing. Set it with: dotnet user-secrets set \"JSearch:ApiKey\" \"<key>\"")
     .Validate(o => o.Queries.Count > 0, "JSearch:Queries is empty")
+    .ValidateOnStart();
+
+builder.Services.AddOptions<FilterOptions>()
+    .Bind(builder.Configuration.GetSection(FilterOptions.Section))
+    .Validate(o => o.TitleBlacklist.Count > 0, "Filter:TitleBlacklist is empty")
     .ValidateOnStart();
 
 builder.Services.AddDataAccess(builder.Configuration.GetConnectionString("JobRadarDb")
@@ -32,6 +39,18 @@ if (args.Contains("gmail-login"))
         ?? throw new InvalidOperationException("Set Gmail:CredentialsPath and Gmail:TokenDirectory with dotnet user-secrets first.");
     await auth.LoginInteractiveAsync(CancellationToken.None);
     Console.WriteLine("Gmail token saved.");
+    return;
+}
+
+// Backfill CanonicalKey, merge duplicates and re-apply the filter: -- reprocess [--dry-run]
+if (args.Contains("reprocess"))
+{
+    var dryRun = args.Contains("--dry-run");
+    using var scope = host.Services.CreateScope();
+    var summary = await scope.ServiceProvider.GetRequiredService<JobReprocessService>().RunAsync(dryRun, CancellationToken.None);
+    foreach (var m in summary.Merges) Console.WriteLine("merge  " + m);
+    Console.WriteLine($"{(dryRun ? "[dry-run] " : "")}rows={summary.Total} deleted-duplicates={summary.Deleted} " +
+                      $"passed={summary.Passed} rejected={summary.Rejected} internships={summary.Internships}");
     return;
 }
 
