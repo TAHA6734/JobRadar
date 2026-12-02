@@ -1,0 +1,59 @@
+# JobRadar — CLAUDE.md
+
+## Project goal
+A personal system that finds new-grad / junior software job postings in Turkey,
+evaluates them with an LLM, and helps prepare applications.
+Showcase project: it must demonstrate deliberate AI engineering
+(workflow vs agent, structured outputs, tool use, evals, cost tracking).
+
+## Architecture
+- WORKFLOW (deterministic, scheduled):
+  Collectors (Gmail LinkedIn alerts + JSearch API) → dedup → rule filter
+  → LLM classifier (structured JSON) → SQL Server → notify
+- AGENT (on demand, for high-score jobs): "Application Assistant"
+  tools: get_job_detail, search_company, read_my_cv, save_report
+  output: fit analysis, missing skills, tailored cover letter draft.
+  The agent NEVER submits applications; it only drafts.
+
+## Tech stack
+- Backend: .NET 10, simplified N-Tier
+  JobRadar.Entity / JobRadar.DataAccess (EF Core) / JobRadar.Business /
+  JobRadar.Worker (BackgroundService) / JobRadar.API
+- DB: SQL Server, instance `.\SQLEXPRESS02`, database `JobRadarDb`
+- Frontend: React + Vite + Tailwind CSS v4 (folder: jobradar-web)
+- LLM: provider-agnostic `ILlmClient` (Claude API first; Gemini/Ollama possible)
+
+## Data sources & limits
+- JSearch (RapidAPI): FREE tier = 200 requests/month
+  → run ONCE per day, max 6 queries, date_posted=3days. Never loop/paginate.
+- JSearch data quirks: `job_country` is unreliable (shows "US" for Istanbul) → use `job_location`;
+  `job_uid` equals the LinkedIn job id → use it for cross-source dedup.
+- Gmail: LinkedIn alert emails, every 3h, scope gmail.readonly only.
+  OAuth credentials file lives OUTSIDE the repo: C:\Users\ttaha\secrets\jobradar\credentials.json
+  (path read from user-secrets). Testing-mode tokens expire after 7 days → handle gracefully.
+- Sample API response for development/tests: tests/fixtures/jsearch_sample.json
+  → use it instead of calling the real API whenever possible.
+
+## Conventions
+- UI texts and user-facing error messages in Turkish; code, comments, commits in English
+- Secrets ONLY via `dotnet user-secrets` (never appsettings.json)
+- Never commit credentials.json, token files, or API keys
+- Prompts live in `/prompts` as versioned text files, not hardcoded strings
+- Every LLM call logs model, input/output tokens, estimated cost
+- Small, focused commits; one phase at a time
+
+## Phases
+1. Solution skeleton + Entity/DataAccess + JSearchCollector + Worker → jobs saved to DB
+2. GmailCollector + LinkedIn alert email parser (+ unit tests with sample emails)
+3. Dedup + rule-based filter
+4. LLM classifier (isNewGradFriendly, category, fitScore, summary, reasoning)
+   + labeled eval set (precision/recall/F1 report)
+   categories: Backend/.NET, Frontend, Full-stack, AI/ML, Game, Embedded, Other
+5. API + React dashboard (list, filter, status: Yeni/İlgileniyorum/Başvurdum/Elendi)
+6. Application Assistant agent (tool-use loop)
+7. Notifications, README with architecture diagram, demo GIF
+
+## Workflow rules for Claude Code
+- Always start in plan mode; wait for approval before writing code
+- Work only on the current phase
+- After each phase: build passes, explain how to run/test, suggest commit message
