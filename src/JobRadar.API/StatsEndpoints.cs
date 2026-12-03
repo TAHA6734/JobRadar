@@ -35,7 +35,7 @@ public static class StatsEndpoints
 
         return Results.Ok(new StatsResponse(
             await jobs.CountAsync(),
-            await jobs.CountAsync(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null),
+            await jobs.CountAsync(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null && j.HumanIsSoftwareRole != null),
             bySource, byFilter, byStatus, last, used, JSearchOptions.MonthlyRequestLimit, reauth,
             await ClassificationService.MonthToDateSpendAsync(db, now, default), config.GetValue("Llm:MonthlyBudgetUsd", 2m)));
     }

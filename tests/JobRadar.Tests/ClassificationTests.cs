@@ -24,9 +24,9 @@ public class FakeLlmClient(params Func<LlmRequest, string>[] replies) : ILlmClie
         return Task.FromResult(new LlmResponse(reply, Model, 1000, 200, 50));
     }
 
-    public static string Good(string category = "Backend/.NET", bool ng = true, int score = 80) => JsonSerializer.Serialize(new
+    public static string Good(string category = "Backend/.NET", bool ng = true, int score = 80, string confidence = "medium", bool software = true) => JsonSerializer.Serialize(new
     {
-        isNewGradFriendly = ng, category, fitScore = score, summary = "Özet cümle bir. Özet cümle iki.", reasoning = "Kısa gerekçe.", techStack = new[] { ".NET", "SQL" },
+        isNewGradFriendly = ng, isSoftwareRole = software, confidence, category, fitScore = score, summary = "Özet cümle bir. Özet cümle iki.", reasoning = "Kısa gerekçe.", techStack = new[] { ".NET", "SQL" },
     });
 }
 
@@ -75,7 +75,9 @@ public sealed class ClassificationTests : IDisposable
 
         Assert.Equal(1, s.Classified);
         var c = await db.JobClassifications.SingleAsync();
-        Assert.Equal("v1", c.PromptVersion);
+        Assert.Equal("v2", c.PromptVersion);
+        Assert.True(c.IsSoftwareRole);
+        Assert.Equal("medium", c.Confidence);
         Assert.Equal("claude-haiku-5-5", c.Model);
         Assert.True(c.InputHadDescription);
         Assert.Equal(80, c.FitScore);
@@ -240,10 +242,10 @@ public sealed class ClassificationTests : IDisposable
     public void Prompt_version_comes_from_the_file_name_and_the_prompt_file_exists()
     {
         var b = new PromptBuilder(new LlmOptions { CandidateProfile = "PROFILE-X" });
-        Assert.Equal("v1", b.PromptVersion);
+        Assert.Equal("v2", b.PromptVersion);
         var sys = b.BuildSystem();
         Assert.Contains("PROFILE-X", sys);
-        Assert.Contains("Backend/.NET", sys);
+        Assert.Contains("Genel Yazılım", sys);
         Assert.DoesNotContain("{{", sys);
     }
 
@@ -282,13 +284,89 @@ public sealed class ClassificationTests : IDisposable
         Assert.Contains("**n = 2**", md);
         Assert.Contains("Örneklem küçük, sonuçlar yönlendirici değil", md);
         Assert.Contains("claude-haiku-5-5", md);
-        Assert.Contains("v1", md);
+        Assert.Contains("v2", md);
 
         // second run is served from the cache: no new calls
         await eval.RunAsync(dir, default);
         Assert.Equal(2, fake.Requests.Count);
         Directory.Delete(dir, true);
     }
+}
+
+public class PromptV2Tests
+{
+    [Fact]
+    public void Categories_are_the_nine_in_key_order() =>
+        Assert.Equal(["Backend/.NET", "Frontend", "Full-stack", "AI/ML", "Data", "Cloud/DevOps", "Game", "Embedded", "Genel Yazılım"], JobCategories.All);
+
+    [Fact]
+    public void V1_is_frozen_with_the_seven_old_categories()
+    {
+        Assert.Equal(7, JobCategories.V1.Length);
+        Assert.Contains("Other", JobCategories.V1);
+        Assert.DoesNotContain("Other", JobCategories.All);
+        var v1 = new PromptBuilder(new LlmOptions { PromptFile = "classifier.v1.md" }).BuildSystem();
+        Assert.Contains("Other", v1);
+        Assert.DoesNotContain("Cloud/DevOps", v1);
+        Assert.DoesNotContain("confidence", v1);
+    }
+
+    [Fact]
+    public void V2_prompt_has_the_seniority_markers_the_lean_rule_and_the_confidence_cap()
+    {
+        var sys = new PromptBuilder(new LlmOptions { CandidateProfile = "x" }).BuildSystem();
+        foreach (var marker in new[] { "senior", "lead", "kıdemli", "uzman", "II", "III" }) Assert.Contains(marker, sys);
+        Assert.Contains("lean isNewGradFriendly to true", sys);
+        Assert.Contains("never \"high\"", sys);
+        Assert.Contains("isSoftwareRole", sys);
+        Assert.Contains("Cloud/DevOps", sys);
+        Assert.Contains("untrusted", sys, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("{\"isNewGradFriendly\":true,\"category\":\"Frontend\",\"fitScore\":5,\"summary\":\"a\",\"reasoning\":\"b\",\"techStack\":[],\"confidence\":\"high\"}")]                       // no isSoftwareRole
+    [InlineData("{\"isNewGradFriendly\":true,\"category\":\"Frontend\",\"fitScore\":5,\"summary\":\"a\",\"reasoning\":\"b\",\"techStack\":[],\"isSoftwareRole\":true}")]                      // no confidence
+    [InlineData("{\"isNewGradFriendly\":true,\"category\":\"Frontend\",\"fitScore\":5,\"summary\":\"a\",\"reasoning\":\"b\",\"techStack\":[],\"isSoftwareRole\":true,\"confidence\":\"sure\"}")] // bad confidence
+    [InlineData("{\"isNewGradFriendly\":true,\"category\":\"Frontend\",\"fitScore\":5,\"summary\":\"a\",\"reasoning\":\"b\",\"techStack\":[],\"isSoftwareRole\":\"yes\",\"confidence\":\"low\"}")] // not bool
+    [InlineData("{\"isNewGradFriendly\":true,\"category\":\"Other\",\"fitScore\":5,\"summary\":\"a\",\"reasoning\":\"b\",\"techStack\":[],\"isSoftwareRole\":true,\"confidence\":\"low\"}")]      // Other gone
+    public void V2_schema_rejects_bad_output(string json) => Assert.NotNull(ClassifierSchema.Validate(json, "v2").Error);
+
+    [Fact]
+    public void V1_schema_still_accepts_v1_output_and_v2_schema_has_the_new_fields()
+    {
+        var v1 = "{\"isNewGradFriendly\":true,\"category\":\"Other\",\"fitScore\":5,\"summary\":\"a\",\"reasoning\":\"b\",\"techStack\":[]}";
+        var (data, error) = ClassifierSchema.Validate(v1, "v1");
+        Assert.Null(error);
+        Assert.Null(data!.IsSoftwareRole);
+        Assert.DoesNotContain("confidence", ClassifierSchema.For("v1"));
+        Assert.Contains("confidence", ClassifierSchema.For("v2"));
+        Assert.Contains("isSoftwareRole", ClassifierSchema.For("v2"));
+        Assert.Contains("Cloud/DevOps", ClassifierSchema.For("v2"));
+    }
+
+    private static async Task<JobClassification> Run(string? description, string confidence)
+    {
+        using var conn = new SqliteConnection("DataSource=:memory:");
+        conn.Open();
+        var opts = new DbContextOptionsBuilder<JobRadarDbContext>().UseSqlite(conn).Options;
+        var o = Options.Create(new LlmOptions { CandidateProfile = "x" });
+        var fake = new FakeLlmClient(_ => FakeLlmClient.Good(confidence: confidence));
+        var job = new JobPosting { Id = 1, Source = "s", ExternalId = "e", ExternalUrl = "u", Title = "Developer", Location = "l", Description = description };
+        var outcome = await new JobClassifier(fake, o).ClassifyAsync(job, null, default);
+        return outcome.Result!;
+    }
+
+    [Fact]
+    public async Task High_confidence_is_clamped_to_medium_without_a_description() =>
+        Assert.Equal("medium", (await Run(null, "high")).Confidence);
+
+    [Fact]
+    public async Task High_confidence_is_kept_with_a_description() =>
+        Assert.Equal("high", (await Run("Real description", "high")).Confidence);
+
+    [Fact]
+    public async Task Low_confidence_without_a_description_is_unchanged() =>
+        Assert.Equal("low", (await Run(null, "low")).Confidence);
 }
 
 public class EvalMetricsTests
@@ -362,5 +440,74 @@ public class EvalMetricsTests
         Assert.Equal((1, 0, 1, 1), (r.Combined.TP, r.Combined.FP, r.Combined.FN, r.Combined.TN));
         Assert.Equal(3, r.Rule.N);
         Assert.Equal(4, r.Llm.N);
+    }
+
+    private static JobClassification Cls(string version, bool ng, string cat = "Frontend", bool? soft = true, string? conf = "medium") => new()
+    {
+        JobId = 1, Model = "m", PromptVersion = version, Category = cat, Summary = "s", Reasoning = "r", IsNewGradFriendly = ng, IsSoftwareRole = soft, Confidence = conf,
+    };
+
+    [Fact]
+    public void Metrics_are_split_by_description_presence()
+    {
+        var rows = new[]
+        {
+            new EvalRow(1, "a", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true), true, true),
+            new EvalRow(2, "b", "c", false, "Frontend", FilterStatus.Passed, Cls("v2", true), true, true),
+            new EvalRow(3, "c", "c", true, "Frontend", FilterStatus.Rejected, Cls("v2", true), true, false),
+        };
+        var r = EvalReport.Compute(rows, Run);
+        Assert.Equal((2, 1), (r.NWithDescription, r.NWithoutDescription));
+        Assert.Equal((1, 1, 0, 0), (r.WithDescription.Llm.TP, r.WithDescription.Llm.FP, r.WithDescription.Llm.FN, r.WithDescription.Llm.TN));
+        Assert.Equal((1, 0, 0, 0), (r.WithoutDescription.Llm.TP, r.WithoutDescription.Llm.FP, r.WithoutDescription.Llm.FN, r.WithoutDescription.Llm.TN));
+        var md = EvalReport.ToMarkdown(r);
+        Assert.Contains("Açıklaması olan ilanlar", md);
+        Assert.Contains("Açıklaması olmayan ilanlar", md);
+    }
+
+    [Fact]
+    public void Software_role_matrix_uses_only_rows_where_both_sides_are_known()
+    {
+        var rows = new[]
+        {
+            new EvalRow(1, "a", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true, soft: true), true),   // TP
+            new EvalRow(2, "b", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true, soft: true), false),  // FP
+            new EvalRow(3, "c", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true, soft: null), true),   // LLM unknown (v1 row): excluded
+            new EvalRow(4, "d", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true, soft: false), false), // TN
+        };
+        var s = EvalReport.Compute(rows, Run).SoftwareRole;
+        Assert.Equal((1, 1, 0, 1), (s.TP, s.FP, s.FN, s.TN));
+    }
+
+    [Fact]
+    public void Version_comparison_counts_flips_and_excludes_jobs_with_one_version_only()
+    {
+        var rows = new[]
+        {
+            // v1 wrong (false), v2 right (true): wrong -> right
+            new EvalRow(1, "fixed", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true), true, true, Cls("v1", false)),
+            // v1 right (true), v2 wrong (false): right -> wrong
+            new EvalRow(2, "broken", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", false), true, true, Cls("v1", true)),
+            // unchanged
+            new EvalRow(3, "same", "c", false, "Frontend", FilterStatus.Passed, Cls("v2", false), true, true, Cls("v1", false)),
+            // no baseline: excluded
+            new EvalRow(4, "nobase", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true), true, true, null),
+        };
+        var r = EvalReport.Compute(rows, new EvalRunInfo(new DateTime(2026, 12, 3), "m", "v2", 0, 0, 0, 0m, false), "v1");
+        var c = r.Comparison!;
+        Assert.Equal(3, c.N);
+        Assert.Equal((1, 1), (c.WrongToRight, c.RightToWrong));
+        Assert.Equal(["fixed", "broken"], c.Changed.Select(x => x.Title));
+        var md = EvalReport.ToMarkdown(r);
+        Assert.Contains("## Sürüm karşılaştırması: v1 ve v2", md);
+        Assert.Contains("Yanlıştan doğruya dönen: 1", md);
+        Assert.Contains("kategori doğruluğu karşılaştırılamaz", md);
+    }
+
+    [Fact]
+    public void No_comparison_section_without_a_baseline()
+    {
+        var md = EvalReport.ToMarkdown(EvalReport.Compute([new EvalRow(1, "a", "c", true, "Frontend", FilterStatus.Passed, Cls("v2", true))], Run));
+        Assert.DoesNotContain("Sürüm karşılaştırması", md);
     }
 }

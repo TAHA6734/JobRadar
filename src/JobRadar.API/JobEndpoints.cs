@@ -21,7 +21,8 @@ public static class JobEndpoints
         j.Id, j.Title, j.Company, j.Location, j.Source, j.SeenInSources, j.ExternalUrl,
         j.Status, j.FilterStatus, j.FilterReason, j.FilterOverride, j.FilterOverride ?? j.FilterStatus,
         j.IsInternship, j.FirstSeenAt, j.PostedAt,
-        j.HumanIsNewGradFriendly, j.HumanCategory, j.HumanIsNewGradFriendly != null && j.HumanCategory != null,
+        j.HumanIsNewGradFriendly, j.HumanCategory, j.HumanIsSoftwareRole,
+        j.HumanIsNewGradFriendly != null && j.HumanCategory != null && j.HumanIsSoftwareRole != null,
         c?.FitScore, c?.Category);
 
     private static IQueryable<JobClassification> Latest(JobRadarDbContext db, int jobId) =>
@@ -29,7 +30,7 @@ public static class JobEndpoints
 
     private static ClassificationDto ToDto(JobClassification c) => new(
         c.IsNewGradFriendly, c.Category, c.FitScore, c.Summary, c.Reasoning,
-        JsonSerializer.Deserialize<string[]>(c.TechStack) ?? [], c.Model, c.PromptVersion, c.InputHadDescription, c.CreatedAt);
+        JsonSerializer.Deserialize<string[]>(c.TechStack) ?? [], c.Model, c.PromptVersion, c.InputHadDescription, c.CreatedAt, c.IsSoftwareRole, c.Confidence);
 
     private static async Task<IResult> List(
         JobRadarDbContext db, FilterStatus? filterStatus, JobStatus? status, bool? isInternship, string? source,
@@ -47,8 +48,8 @@ public static class JobEndpoints
             query = query.Where(j => j.Title.Contains(q) || (j.Company != null && j.Company.Contains(q)));
         if (labeled is { } lab)
             query = lab
-                ? query.Where(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null)
-                : query.Where(j => j.HumanIsNewGradFriendly == null || j.HumanCategory == null);
+                ? query.Where(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null && j.HumanIsSoftwareRole != null)
+                : query.Where(j => j.HumanIsNewGradFriendly == null || j.HumanCategory == null || j.HumanIsSoftwareRole == null);
 
         var desc = !string.Equals(dir, "asc", StringComparison.OrdinalIgnoreCase);
         query = (sort?.ToLowerInvariant()) switch
@@ -113,14 +114,16 @@ public static class JobEndpoints
 
     private static async Task<IResult> SetLabel(JobRadarDbContext db, int id, LabelRequest req)
     {
-        if ((req.IsNewGradFriendly is null) != (req.Category is null))
-            return Bad("Etiket için hem yeni mezuna uygunluk hem kategori gerekli (ya da ikisi de boş).");
+        var given = (req.IsNewGradFriendly is null ? 0 : 1) + (req.Category is null ? 0 : 1) + (req.IsSoftwareRole is null ? 0 : 1);
+        if (given is not (0 or 3))
+            return Bad("Etiket için yeni mezuna uygunluk, kategori ve yazılım işi bilgisinin üçü de gerekli (ya da üçü de boş).");
         if (req.Category is not null && !JobCategories.All.Contains(req.Category))
             return Bad("Geçersiz kategori. Geçerli değerler: " + string.Join(", ", JobCategories.All));
         var j = await db.JobPostings.FindAsync(id);
         if (j is null) return NotFound();
         j.HumanIsNewGradFriendly = req.IsNewGradFriendly;
         j.HumanCategory = req.Category;
+        j.HumanIsSoftwareRole = req.IsSoftwareRole;
         j.LabeledAt = req.Category is null ? null : DateTime.UtcNow;
         await db.SaveChangesAsync();
         return Results.Ok(ToItem(j));

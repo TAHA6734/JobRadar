@@ -41,6 +41,7 @@ public static class JobMerger
         {
             survivor.HumanIsNewGradFriendly = loser.HumanIsNewGradFriendly;
             survivor.HumanCategory = loser.HumanCategory;
+            survivor.HumanIsSoftwareRole = loser.HumanIsSoftwareRole;
             survivor.LabeledAt = loser.LabeledAt;
         }
     }

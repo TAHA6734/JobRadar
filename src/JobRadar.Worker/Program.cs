@@ -77,9 +77,11 @@ if (args.Contains("classify"))
 // Eval against human labels; writes docs/eval/eval-YYYY-MM-DD.md (run from the repo root): -- eval
 if (args.Contains("eval"))
 {
+    var bi = Array.IndexOf(args, "--baseline");
+    var baseline = bi >= 0 && bi + 1 < args.Length ? args[bi + 1] : null;
     using var scope = host.Services.CreateScope();
-    var (r, path) = await scope.ServiceProvider.GetRequiredService<EvalService>().RunAsync(Path.Combine("docs", "eval"), CancellationToken.None);
-    Console.WriteLine($"n={r.N} llm-n={r.LlmN} rule-F1={r.Rule.F1:F3} llm-F1={r.Llm.F1:F3} combined-F1={r.Combined.F1:F3} cost=${r.Run.CostUsd:F4}");
+    var (r, path) = await scope.ServiceProvider.GetRequiredService<EvalService>().RunAsync(Path.Combine("docs", "eval"), CancellationToken.None, baseline);
+    Console.WriteLine($"n={r.N} llm-n={r.LlmN} rule-F1={r.Rule.F1:F3} llm-F1={r.Llm.F1:F3} combined-F1={r.Combined.F1:F3} cost=${r.Run.CostUsd:F4}" + (r.Comparison is { } c ? $" {c.BaselineVersion}-F1={c.Baseline.F1:F3} {c.CurrentVersion}-F1={c.Current.F1:F3}" : ""));
     if (Math.Min(r.N, r.LlmN) < EvalReport.MinSample) Console.WriteLine("Örneklem küçük, sonuçlar yönlendirici değil.");
     Console.WriteLine("Report: " + path);
     return;

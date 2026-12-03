@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type FilterStatus, type JobDetail, type JobItem, type JobStatus } from '../api'
-import { STATUSES, STATUS_TEXT, OVERRIDE_TEXT, FILTER_TEXT, LLM_TEXT } from '../labels'
+import { STATUSES, STATUS_TEXT, OVERRIDE_TEXT, FILTER_TEXT, LLM_TEXT, NON_SOFTWARE_TEXT, CONFIDENCE_TEXT } from '../labels'
 import { Blip, JobBadges, Tag } from './Badges'
 
 const btn = 't rounded-sm border px-3 py-1 text-sm'
@@ -53,7 +53,7 @@ export default function JobDetailPanel({ id, onClose, onChanged }: { id: number;
             {d.classification ? (
               <div className="space-y-2 text-sm">
                 <p><span className="num text-xl font-semibold text-signal">{d.classification.fitScore}</span> <span className="text-dim">/ 100 {LLM_TEXT.fit}</span></p>
-                <p className="flex flex-wrap gap-1.5"><Tag tone={d.classification.isNewGradFriendly ? 'signal' : 'fade'}>{d.classification.isNewGradFriendly ? LLM_TEXT.newGradYes : LLM_TEXT.newGradNo}</Tag><Tag tone="dim">{d.classification.category}</Tag></p>
+                <p className="flex flex-wrap gap-1.5"><Tag tone={d.classification.isNewGradFriendly ? 'signal' : 'fade'}>{d.classification.isNewGradFriendly ? LLM_TEXT.newGradYes : LLM_TEXT.newGradNo}</Tag><Tag tone="dim">{d.classification.category}</Tag>{d.classification.isSoftwareRole === false && <Tag tone="staj">{NON_SOFTWARE_TEXT}</Tag>}{d.classification.confidence && <Tag tone="dim">{CONFIDENCE_TEXT[d.classification.confidence] ?? d.classification.confidence}</Tag>}</p>
                 <p className="max-w-[72ch]">{d.classification.summary}</p>
                 <p className="max-w-[72ch] text-dim">{LLM_TEXT.reasoning}: {d.classification.reasoning}</p>
                 {d.classification.techStack.length > 0 && <p className="flex flex-wrap gap-1.5">{d.classification.techStack.map(t => <Tag key={t} tone="dim">{t}</Tag>)}</p>}

@@ -18,6 +18,8 @@ public class JobClassifier(ILlmClient client, IOptions<LlmOptions> options)
         var o = options.Value;
         var prompt = new PromptBuilder(o);
         var system = prompt.BuildSystem();
+        var version = prompt.PromptVersion;
+        var schema = ClassifierSchema.For(version);
         var (user, hadDescription) = prompt.BuildUser(job);
         var attempts = new List<Attempt>();
 
@@ -26,17 +28,22 @@ public class JobClassifier(ILlmClient client, IOptions<LlmOptions> options)
             if (mayCall is not null && !mayCall()) break; // budget re-checked before the retry too
             try
             {
-                var r = await client.GenerateStructuredAsync(new LlmRequest(system, user, ClassifierSchema.Json, o.MaxOutputTokens), ct);
+                var r = await client.GenerateStructuredAsync(new LlmRequest(system, user, schema, o.MaxOutputTokens), ct);
                 var cost = CostCalculator.Estimate(r.InputTokens, r.OutputTokens, o);
-                var (data, error) = ClassifierSchema.Validate(r.Json);
+                var (data, error) = ClassifierSchema.Validate(r.Json, version);
                 attempts.Add(new Attempt(data is not null, error, r.InputTokens, r.OutputTokens, cost, r.LatencyMs));
                 if (data is null) continue;
 
+                // Deterministic guard: without a description the model may not claim high confidence.
+                var confidence = data.Confidence;
+                if (!hadDescription && confidence == "high") confidence = "medium";
+
                 return new ClassifierOutcome(new JobClassification
                 {
-                    JobId = job.Id, Model = o.Model, PromptVersion = prompt.PromptVersion,
+                    JobId = job.Id, Model = o.Model, PromptVersion = version,
                     IsNewGradFriendly = data.IsNewGradFriendly, Category = data.Category, FitScore = data.FitScore,
                     Summary = data.Summary, Reasoning = data.Reasoning,
+                    IsSoftwareRole = data.IsSoftwareRole, Confidence = confidence,
                     TechStack = System.Text.Json.JsonSerializer.Serialize(data.TechStack),
                     InputHadDescription = hadDescription, CreatedAt = DateTime.UtcNow,
                 }, attempts);

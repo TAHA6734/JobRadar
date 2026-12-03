@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type JobDetail, type JobItem } from '../api'
 import { Blip, JobBadges } from '../components/Badges'
-import { CATEGORIES, LABEL_TARGET } from '../labels'
+import { CATEGORIES, LABEL_TARGET, NON_SOFTWARE_TEXT } from '../labels'
 
 /**
  * Queue: not-fully-labeled jobs, effectively Passed first, then Rejected, each by id (server sort=labelQueue).
- * Flow: Y/N -> category 1-7 -> saved, auto-advance. → skips, ← goes back.
+ * Flow: Y/N (+ optional S = non-software) -> category 1-9 -> saved, auto-advance. → skips, ← goes back.
  */
 export default function LabelPage() {
   const [queue, setQueue] = useState<JobItem[]>([])
   const [idx, setIdx] = useState(0)
   const [detail, setDetail] = useState<JobDetail | null>(null)
   const [fit, setFit] = useState<boolean | null>(null)
+  const [nonSoftware, setNonSoftware] = useState(false)
   const [labeled, setLabeled] = useState(0)
   const [msg, setMsg] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -26,7 +27,7 @@ export default function LabelPage() {
 
   const job = queue[idx]
   useEffect(() => {
-    setDetail(null); setFit(job?.humanIsNewGradFriendly ?? null)
+    setDetail(null); setFit(job?.humanIsNewGradFriendly ?? null); setNonSoftware(job?.humanIsSoftwareRole === false)
     if (job) api.job(job.id).then(setDetail).catch(e => setMsg(e.message))
   }, [job])
 
@@ -39,11 +40,11 @@ export default function LabelPage() {
     if (fit === null) { setMsg('Önce Y (uygun) ya da N (değil) tuşuna basın.'); return }
     try {
       const was = job.isLabeled
-      await api.setLabel(job.id, fit, category)
+      await api.setLabel(job.id, fit, category, !nonSoftware)
       if (!was) setLabeled(n => n + 1)
       setMsg(''); next()
     } catch (e) { setMsg((e as Error).message) }
-  }, [job, fit, next])
+  }, [job, fit, nonSoftware, next])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -52,7 +53,8 @@ export default function LabelPage() {
       const k = e.key.toLowerCase()
       if (k === 'y') setFit(true)
       else if (k === 'n') setFit(false)
-      else if (k >= '1' && k <= '7') save(CATEGORIES[Number(k) - 1])
+      else if (k === 's') setNonSoftware(v => !v)
+      else if (k >= '1' && k <= '9') save(CATEGORIES[Number(k) - 1])
       else if (e.key === 'ArrowRight') next()
       else if (e.key === 'ArrowLeft') setIdx(i => Math.max(0, i - 1))
       else return
@@ -92,11 +94,12 @@ export default function LabelPage() {
           <p className="max-h-80 max-w-[70ch] overflow-y-auto whitespace-pre-wrap text-base leading-relaxed">
             {detail ? detail.description || 'Açıklama yok. Bağlantıdan bakın.' : 'Yükleniyor…'}
           </p>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div aria-pressed={fit === true} className={`rounded-sm border-2 px-4 py-3 text-xl ${fit === true ? 'border-signal bg-signal font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${fit === true ? '!border-ink !text-ink' : ''}`}>Y</span>Yeni mezuna uygun</div>
             <div aria-pressed={fit === false} className={`rounded-sm border-2 px-4 py-3 text-xl ${fit === false ? 'border-fade bg-fade font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${fit === false ? '!border-ink !text-ink' : ''}`}>N</span>Değil</div>
+            <div aria-pressed={nonSoftware} className={`rounded-sm border-2 px-4 py-3 text-xl ${nonSoftware ? 'border-staj bg-staj font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${nonSoftware ? '!border-ink !text-ink' : ''}`}>S</span>{NON_SOFTWARE_TEXT}</div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {CATEGORIES.map((c, i) => (
               <button key={c} onClick={() => save(c)} aria-pressed={job.humanCategory === c}
                 className={`t flex items-center gap-2 rounded-sm border px-3 py-2.5 text-left text-base ${job.humanCategory === c ? 'border-both text-both' : 'border-line hover:border-dim'}`}>
@@ -107,8 +110,8 @@ export default function LabelPage() {
         </article>
       )}
       <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[15px] text-dim">
-        <span><span className={key}>Y</span> <span className={key}>N</span> uygunluk</span>
-        <span><span className={key}>1</span>-<span className={key}>7</span> kategori, kaydeder ve sonrakine geçer</span>
+        <span><span className={key}>Y</span> <span className={key}>N</span> uygunluk, <span className={key}>S</span> yazılım dışı</span>
+        <span><span className={key}>1</span>-<span className={key}>9</span> kategori, kaydeder ve sonrakine geçer</span>
         <span><span className={key}>←</span> <span className={key}>→</span> geri / atla</span>
       </p>
     </div>

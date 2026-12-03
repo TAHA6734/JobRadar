@@ -6,12 +6,13 @@ export interface JobItem {
   externalUrl: string; status: JobStatus; filterStatus: FilterStatus; filterReason: string | null
   filterOverride: FilterStatus | null; effectiveFilterStatus: FilterStatus; isInternship: boolean
   firstSeenAt: string; postedAt: string | null
-  humanIsNewGradFriendly: boolean | null; humanCategory: string | null; isLabeled: boolean
+  humanIsNewGradFriendly: boolean | null; humanCategory: string | null; humanIsSoftwareRole: boolean | null; isLabeled: boolean
   fitScore: number | null; llmCategory: string | null
 }
 export interface Classification {
   isNewGradFriendly: boolean; category: string; fitScore: number; summary: string; reasoning: string; techStack: string[]
   model: string; promptVersion: string; inputHadDescription: boolean; createdAt: string
+  isSoftwareRole: boolean | null; confidence: string | null
 }
 export interface JobDetail { item: JobItem; description: string | null; filterOverrideNote: string | null; labeledAt: string | null; classification: Classification | null }
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
@@ -42,7 +43,7 @@ export const api = {
   setStatus: (id: number, status: JobStatus) => patch<JobItem>(`/api/jobs/${id}/status`, { status }),
   setOverride: (id: number, override: FilterStatus | null, note?: string) =>
     patch<JobItem>(`/api/jobs/${id}/filter-override`, { override, note }),
-  setLabel: (id: number, isNewGradFriendly: boolean | null, category: string | null) =>
-    patch<JobItem>(`/api/jobs/${id}/label`, { isNewGradFriendly, category }),
+  setLabel: (id: number, isNewGradFriendly: boolean | null, category: string | null, isSoftwareRole: boolean | null) =>
+    patch<JobItem>(`/api/jobs/${id}/label`, { isNewGradFriendly, category, isSoftwareRole }),
   stats: () => call<Stats>('/api/stats'),
 }

@@ -14,7 +14,7 @@ public class LlmOptions
     public int MaxDescriptionChars { get; set; } = 6000;
     public int MaxOutputTokens { get; set; } = 2000;
     /// <summary>File name under prompts/ (copied next to the binaries). The version is the "vN" token in the name.</summary>
-    public string PromptFile { get; set; } = "classifier.v1.md";
+    public string PromptFile { get; set; } = "classifier.v2.md";
     public string CandidateProfile { get; set; } = "";
 
     /// <summary>From user-secrets: dotnet user-secrets set "Llm:ApiKey" "&lt;key&gt;". Never in appsettings.</summary>

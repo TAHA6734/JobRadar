@@ -55,7 +55,8 @@ Showcase project: it must demonstrate deliberate AI engineering
    - `dotnet run --project src/JobRadar.Worker -- reprocess [--dry-run]`: backfill keys, merge duplicates, re-apply filter.
 4. LLM classifier (isNewGradFriendly, category, fitScore, summary, reasoning)
    + labeled eval set (precision/recall/F1 report)
-   categories: Backend/.NET, Frontend, Full-stack, AI/ML, Game, Embedded, Other
+   categories (v2 prompt, 9; labeling keys 1-9): Backend/.NET, Frontend, Full-stack, AI/ML, Data, Cloud/DevOps, Game, Embedded, Genel Yazılım
+   (prompt v1 used 7 incl. "Other"; frozen as JobCategories.V1). Non-software postings: separate flag isSoftwareRole, not a category.
 5. API + React dashboard (list, filter, status: Yeni/İlgileniyorum/Başvurdum/Elendi)
 6. Application Assistant agent (tool-use loop)
 7. Notifications, README with architecture diagram, demo GIF
@@ -76,3 +77,9 @@ Showcase project: it must demonstrate deliberate AI engineering
 - Budget: `Llm:MonthlyBudgetUsd` (default 2) checked before every call; `Llm:MaxJobsPerRun` (default 30). Worker classifies effectively-Passed jobs after ingest when `Llm:ApiKey` is set.
 - Commands (run from repo root): `dotnet run --project src/JobRadar.Worker -- classify [--limit N] [--dry-run]` and `-- eval` (writes `docs/eval/eval-YYYY-MM-DD.md`; states n first and warns when n < 50).
 - Human labels are never shown next to LLM output on the labeling screen (keeps eval blind). Rule filter eval uses raw `FilterStatus`, not the override.
+
+### Prompt v2 (Phase 4, round 2)
+- `prompts/classifier.v2.md` is the default (`Llm:PromptFile`); v1 stays. Schema, category list and validation are chosen per prompt version.
+- v2 adds `isSoftwareRole` and `confidence` (low|medium|high; code clamps `high` to `medium` when there was no description). Missing description and no seniority marker in the title: prompt leans `isNewGradFriendly` to true and states the uncertainty.
+- Human label is fully labeled only with isNewGradFriendly + category + `HumanIsSoftwareRole` (labeling screen: Y/N, optional S = non-software, 1-9 = category). Migration `Phase4PromptV2` clears old `Other` labels (job returns to the queue) and sets HumanIsSoftwareRole=true on other existing labels.
+- `eval` also reports metrics split by description presence, isSoftwareRole vs human, and a v1-vs-v2 section (`eval --baseline v1`, default = highest older version with rows). Never re-runs the baseline.

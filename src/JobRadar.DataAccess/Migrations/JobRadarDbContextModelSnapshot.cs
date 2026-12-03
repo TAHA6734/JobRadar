@@ -70,6 +70,10 @@ namespace JobRadar.DataAccess.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<string>("Confidence")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -80,6 +84,9 @@ namespace JobRadar.DataAccess.Migrations
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsNewGradFriendly")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("IsSoftwareRole")
                         .HasColumnType("bit");
 
                     b.Property<int>("JobId")
@@ -174,6 +181,9 @@ namespace JobRadar.DataAccess.Migrations
                         .HasColumnType("nvarchar(50)");
 
                     b.Property<bool?>("HumanIsNewGradFriendly")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("HumanIsSoftwareRole")
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsInternship")

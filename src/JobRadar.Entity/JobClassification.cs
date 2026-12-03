@@ -12,6 +12,10 @@ public class JobClassification
     public int FitScore { get; set; }
     public required string Summary { get; set; }
     public required string Reasoning { get; set; }
+    /// <summary>Null for prompt v1 rows (field did not exist).</summary>
+    public bool? IsSoftwareRole { get; set; }
+    /// <summary>"low" | "medium" | "high"; null for prompt v1 rows.</summary>
+    public string? Confidence { get; set; }
     /// <summary>JSON array of strings.</summary>
     public string TechStack { get; set; } = "[]";
     /// <summary>False when only title/company/location were available (e.g. LinkedIn-mail-only jobs).</summary>

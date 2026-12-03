@@ -38,6 +38,7 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.Model).HasMaxLength(100);
             e.Property(x => x.PromptVersion).HasMaxLength(50);
             e.Property(x => x.Category).HasMaxLength(50);
+            e.Property(x => x.Confidence).HasMaxLength(10);
             e.Property(x => x.Summary).HasMaxLength(1000);
             e.Property(x => x.Reasoning).HasMaxLength(2000);
             e.HasIndex(x => new { x.JobId, x.Model, x.PromptVersion }).IsUnique();

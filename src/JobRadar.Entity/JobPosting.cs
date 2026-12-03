@@ -31,8 +31,9 @@ public class JobPosting
     public FilterStatus? FilterOverride { get; set; }
     public string? FilterOverrideNote { get; set; }
 
-    // Human label for the phase 4 eval set. "Fully labeled" = both fields set.
+    // Human label for the phase 4 eval set. "Fully labeled" = IsNewGradFriendly + Category + IsSoftwareRole all set.
     public bool? HumanIsNewGradFriendly { get; set; }
+    public bool? HumanIsSoftwareRole { get; set; }
     public string? HumanCategory { get; set; }
     public DateTime? LabeledAt { get; set; }
 }

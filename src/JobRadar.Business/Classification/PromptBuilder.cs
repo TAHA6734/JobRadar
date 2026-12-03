@@ -28,7 +28,7 @@ public partial class PromptBuilder(LlmOptions options)
         template ??= File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "prompts", options.PromptFile));
         return template
             .Replace("{{candidate_profile}}", options.CandidateProfile)
-            .Replace("{{categories}}", string.Join(", ", JobCategories.All));
+            .Replace("{{categories}}", string.Join(", ", JobCategories.For(PromptVersion)));
     }
 
     /// <summary>The posting is untrusted: fixed delimiters, any look-alike tag inside the data is removed, description is truncated.</summary>
