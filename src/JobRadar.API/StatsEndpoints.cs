@@ -1,3 +1,4 @@
+using JobRadar.Business.Classification;
 using JobRadar.Business.Collectors.JSearch;
 using JobRadar.Business.Collectors.LinkedInEmail;
 using JobRadar.DataAccess;
@@ -9,7 +10,7 @@ public static class StatsEndpoints
 {
     public static void MapStatsEndpoints(this IEndpointRouteBuilder app) => app.MapGet("/api/stats", Get);
 
-    private static async Task<IResult> Get(JobRadarDbContext db)
+    private static async Task<IResult> Get(JobRadarDbContext db, IConfiguration config)
     {
         var jobs = db.JobPostings.AsNoTracking();
 
@@ -35,6 +36,7 @@ public static class StatsEndpoints
         return Results.Ok(new StatsResponse(
             await jobs.CountAsync(),
             await jobs.CountAsync(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null),
-            bySource, byFilter, byStatus, last, used, JSearchOptions.MonthlyRequestLimit, reauth));
+            bySource, byFilter, byStatus, last, used, JSearchOptions.MonthlyRequestLimit, reauth,
+            await ClassificationService.MonthToDateSpendAsync(db, now, default), config.GetValue("Llm:MonthlyBudgetUsd", 2m)));
     }
 }

@@ -45,7 +45,7 @@ export default function JobsPage() {
             <option value="">Etiket: hepsi</option><option value="true">Etiketli</option><option value="false">Etiketsiz</option>
           </select>
           <select className={sel} aria-label="Sıralama" value={f.sort} onChange={set('sort')}>
-            <option value="firstSeenAt">Sıra: ilk görülme</option><option value="postedAt">Sıra: ilan tarihi</option><option value="title">Sıra: başlık</option><option value="company">Sıra: şirket</option>
+            <option value="firstSeenAt">Sıra: ilk görülme</option><option value="postedAt">Sıra: ilan tarihi</option><option value="fitScore">Sıra: puana göre</option><option value="title">Sıra: başlık</option><option value="company">Sıra: şirket</option>
           </select>
         </div>
         <BlipLegend />

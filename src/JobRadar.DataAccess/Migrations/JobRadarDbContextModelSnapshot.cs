@@ -57,6 +57,66 @@ namespace JobRadar.DataAccess.Migrations
                     b.ToTable("CollectorRuns");
                 });
 
+            modelBuilder.Entity("JobRadar.Entity.JobClassification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("FitScore")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("InputHadDescription")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsNewGradFriendly")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Reasoning")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("TechStack")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId", "Model", "PromptVersion")
+                        .IsUnique();
+
+                    b.ToTable("JobClassifications");
+                });
+
             modelBuilder.Entity("JobRadar.Entity.JobPosting", b =>
                 {
                     b.Property<int>("Id")
@@ -68,10 +128,6 @@ namespace JobRadar.DataAccess.Migrations
                     b.Property<string>("CanonicalKey")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("Category")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
 
                     b.Property<DateTime>("CollectedAt")
                         .HasColumnType("datetime2");
@@ -113,9 +169,6 @@ namespace JobRadar.DataAccess.Migrations
                     b.Property<DateTime>("FirstSeenAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<int?>("FitScore")
-                        .HasColumnType("int");
-
                     b.Property<string>("HumanCategory")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
@@ -124,9 +177,6 @@ namespace JobRadar.DataAccess.Migrations
                         .HasColumnType("bit");
 
                     b.Property<bool>("IsInternship")
-                        .HasColumnType("bit");
-
-                    b.Property<bool?>("IsNewGradFriendly")
                         .HasColumnType("bit");
 
                     b.Property<DateTime?>("LabeledAt")
@@ -143,9 +193,6 @@ namespace JobRadar.DataAccess.Migrations
                     b.Property<DateTime?>("PostedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<string>("Reasoning")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<string>("SeenInSources")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -160,9 +207,6 @@ namespace JobRadar.DataAccess.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
-
-                    b.Property<string>("Summary")
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -179,6 +223,59 @@ namespace JobRadar.DataAccess.Migrations
                         .IsUnique();
 
                     b.ToTable("JobPostings");
+                });
+
+            modelBuilder.Entity("JobRadar.Entity.LlmCall", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<decimal>("EstimatedCostUsd")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("decimal(18,8)");
+
+                    b.Property<int>("InputTokens")
+                        .HasColumnType("int");
+
+                    b.Property<int>("JobId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LatencyMs")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("OutputTokens")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PromptVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("Success")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("JobId", "Model", "PromptVersion");
+
+                    b.ToTable("LlmCalls");
                 });
 
             modelBuilder.Entity("JobRadar.Entity.ProcessedEmail", b =>
@@ -211,6 +308,15 @@ namespace JobRadar.DataAccess.Migrations
                         .IsUnique();
 
                     b.ToTable("ProcessedEmails");
+                });
+
+            modelBuilder.Entity("JobRadar.Entity.JobClassification", b =>
+                {
+                    b.HasOne("JobRadar.Entity.JobPosting", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

@@ -69,3 +69,10 @@ Showcase project: it must demonstrate deliberate AI engineering
 - UI wording: filter = Uygun / Filtrelendi / Bekliyor; "Elendi" is only an application Status. Overrides: "Elle geçirildi" / "Elle filtrelendi".
 - Run: `dotnet ef database update --project src/JobRadar.DataAccess --startup-project src/JobRadar.Worker`, then
   `dotnet run --project src/JobRadar.API` (http://localhost:5138) and `cd jobradar-web && npm install && npm run dev` (http://localhost:5173, proxies /api).
+
+## Phase 4 notes (LLM classifier + eval)
+- `ILlmClient` (provider-agnostic) with `AnthropicLlmClient` (official `Anthropic` NuGet SDK, structured outputs via `output_config.format`; no forced tool_choice, newer models reject it). Model/prices/budget in appsettings `Llm`; key only via `dotnet user-secrets set "Llm:ApiKey" ... --project src/JobRadar.Worker`.
+- Prompt: `prompts/classifier.v1.md` (version = file name token). Results in `JobClassifications` (unique JobId+Model+PromptVersion = cache), every attempt in `LlmCalls` (cost). Job text is untrusted: fixed `<job_posting>` block, look-alike tags stripped, output schema-validated.
+- Budget: `Llm:MonthlyBudgetUsd` (default 2) checked before every call; `Llm:MaxJobsPerRun` (default 30). Worker classifies effectively-Passed jobs after ingest when `Llm:ApiKey` is set.
+- Commands (run from repo root): `dotnet run --project src/JobRadar.Worker -- classify [--limit N] [--dry-run]` and `-- eval` (writes `docs/eval/eval-YYYY-MM-DD.md`; states n first and warns when n < 50).
+- Human labels are never shown next to LLM output on the labeling screen (keeps eval blind). Rule filter eval uses raw `FilterStatus`, not the override.

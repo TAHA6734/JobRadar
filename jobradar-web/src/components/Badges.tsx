@@ -40,6 +40,7 @@ export function JobBadges({ job }: { job: JobItem }) {
       {job.filterOverride && job.filterOverride !== 'Pending' && <Tag tone="staj">{OVERRIDE_TEXT[job.filterOverride]}</Tag>}
       {job.status !== 'Yeni' && <Tag tone="dim">{STATUS_TEXT[job.status]}</Tag>}
       {job.isLabeled && <Tag tone="signal">Etiketli</Tag>}
+      {job.fitScore !== null && <Tag tone={job.fitScore >= 70 ? 'signal' : job.fitScore >= 40 ? 'staj' : 'dim'}><span className="num" title="LLM uygunluk puanı">{job.fitScore}</span> puan</Tag>}
     </span>
   )
 }

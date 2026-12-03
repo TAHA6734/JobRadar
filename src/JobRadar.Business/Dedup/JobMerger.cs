@@ -28,13 +28,8 @@ public static class JobMerger
             survivor.FirstSeenAt = loser.FirstSeenAt;
         if (loser.LastSeenAt > survivor.LastSeenAt) survivor.LastSeenAt = loser.LastSeenAt;
 
-        // Do not lose workflow progress or classification made on the duplicate.
+        // Do not lose workflow progress made on the duplicate (LLM classifications live in JobClassifications).
         if (survivor.Status == JobStatus.Yeni && loser.Status != JobStatus.Yeni) survivor.Status = loser.Status;
-        survivor.IsNewGradFriendly ??= loser.IsNewGradFriendly;
-        survivor.Category ??= loser.Category;
-        survivor.FitScore ??= loser.FitScore;
-        survivor.Summary ??= loser.Summary;
-        survivor.Reasoning ??= loser.Reasoning;
 
         // Manual work (override, human label) must survive a merge.
         if (survivor.FilterOverride is null && loser.FilterOverride is not null)

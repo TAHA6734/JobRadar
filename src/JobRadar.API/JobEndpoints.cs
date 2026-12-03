@@ -1,3 +1,4 @@
+using System.Text.Json;
 using JobRadar.DataAccess;
 using JobRadar.Entity;
 using Microsoft.EntityFrameworkCore;
@@ -16,11 +17,19 @@ public static class JobEndpoints
         g.MapPatch("/{id:int}/label", SetLabel);
     }
 
-    private static JobListItem ToItem(JobPosting j) => new(
+    private static JobListItem ToItem(JobPosting j, JobClassification? c = null) => new(
         j.Id, j.Title, j.Company, j.Location, j.Source, j.SeenInSources, j.ExternalUrl,
         j.Status, j.FilterStatus, j.FilterReason, j.FilterOverride, j.FilterOverride ?? j.FilterStatus,
         j.IsInternship, j.FirstSeenAt, j.PostedAt,
-        j.HumanIsNewGradFriendly, j.HumanCategory, j.HumanIsNewGradFriendly != null && j.HumanCategory != null);
+        j.HumanIsNewGradFriendly, j.HumanCategory, j.HumanIsNewGradFriendly != null && j.HumanCategory != null,
+        c?.FitScore, c?.Category);
+
+    private static IQueryable<JobClassification> Latest(JobRadarDbContext db, int jobId) =>
+        db.JobClassifications.Where(c => c.JobId == jobId).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id);
+
+    private static ClassificationDto ToDto(JobClassification c) => new(
+        c.IsNewGradFriendly, c.Category, c.FitScore, c.Summary, c.Reasoning,
+        JsonSerializer.Deserialize<string[]>(c.TechStack) ?? [], c.Model, c.PromptVersion, c.InputHadDescription, c.CreatedAt);
 
     private static async Task<IResult> List(
         JobRadarDbContext db, FilterStatus? filterStatus, JobStatus? status, bool? isInternship, string? source,
@@ -46,6 +55,12 @@ public static class JobEndpoints
         {
             // Labeling queue: effectively Passed/Pending first, then Rejected, each by id.
             "labelqueue" => query.OrderBy(j => (j.FilterOverride ?? j.FilterStatus) == FilterStatus.Rejected ? 1 : 0).ThenBy(j => j.Id),
+            // Highest LLM fit score first; unclassified jobs last.
+            "fitscore" => desc
+                ? query.OrderBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault() == null ? 1 : 0)
+                    .ThenByDescending(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault()).ThenByDescending(j => j.Id)
+                : query.OrderBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault() == null ? 1 : 0)
+                    .ThenBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault()).ThenBy(j => j.Id),
             "postedat" => desc ? query.OrderByDescending(j => j.PostedAt).ThenByDescending(j => j.Id) : query.OrderBy(j => j.PostedAt).ThenBy(j => j.Id),
             "title" => desc ? query.OrderByDescending(j => j.Title) : query.OrderBy(j => j.Title),
             "company" => desc ? query.OrderByDescending(j => j.Company) : query.OrderBy(j => j.Company),
@@ -54,13 +69,18 @@ public static class JobEndpoints
 
         var total = await query.CountAsync();
         var rows = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        return Results.Ok(new PagedResult<JobListItem>(rows.Select(ToItem).ToList(), total, page, pageSize));
+        var ids = rows.Select(r => r.Id).ToList();
+        var latest = (await db.JobClassifications.AsNoTracking().Where(c => ids.Contains(c.JobId)).ToListAsync())
+            .GroupBy(c => c.JobId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).First());
+        return Results.Ok(new PagedResult<JobListItem>(rows.Select(r => ToItem(r, latest.GetValueOrDefault(r.Id))).ToList(), total, page, pageSize));
     }
 
     private static async Task<IResult> Get(JobRadarDbContext db, int id)
     {
         var j = await db.JobPostings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
-        return j is null ? NotFound() : Results.Ok(new JobDetail(ToItem(j), j.Description, j.FilterOverrideNote, j.LabeledAt));
+        if (j is null) return NotFound();
+        var c = await Latest(db, id).AsNoTracking().FirstOrDefaultAsync();
+        return Results.Ok(new JobDetail(ToItem(j, c), j.Description, j.FilterOverrideNote, j.LabeledAt, c is null ? null : ToDto(c)));
     }
 
     private static async Task<IResult> SetStatus(JobRadarDbContext db, int id, StatusRequest req)

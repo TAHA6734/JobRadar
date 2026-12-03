@@ -7,14 +7,19 @@ export interface JobItem {
   filterOverride: FilterStatus | null; effectiveFilterStatus: FilterStatus; isInternship: boolean
   firstSeenAt: string; postedAt: string | null
   humanIsNewGradFriendly: boolean | null; humanCategory: string | null; isLabeled: boolean
+  fitScore: number | null; llmCategory: string | null
 }
-export interface JobDetail { item: JobItem; description: string | null; filterOverrideNote: string | null; labeledAt: string | null }
+export interface Classification {
+  isNewGradFriendly: boolean; category: string; fitScore: number; summary: string; reasoning: string; techStack: string[]
+  model: string; promptVersion: string; inputHadDescription: boolean; createdAt: string
+}
+export interface JobDetail { item: JobItem; description: string | null; filterOverrideNote: string | null; labeledAt: string | null; classification: Classification | null }
 export interface Paged<T> { items: T[]; total: number; page: number; pageSize: number }
 export interface RunInfo { source: string; ranAt: string; requestCount: number; fetched: number; inserted: number; error: string | null }
 export interface Stats {
   total: number; labeled: number; bySource: Record<string, number>; byFilterStatus: Record<string, number>
   byStatus: Record<string, number>; lastRuns: RunInfo[]; jSearchUsedThisMonth: number; jSearchLimit: number
-  gmailReauthRequired: boolean
+  gmailReauthRequired: boolean; llmSpentThisMonthUsd: number; llmBudgetUsd: number
 }
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {

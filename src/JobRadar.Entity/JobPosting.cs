@@ -13,13 +13,6 @@ public class JobPosting
     public DateTime? PostedAt { get; set; }
     public DateTime CollectedAt { get; set; }
 
-    // Filled by the LLM classifier (phase 4).
-    public bool? IsNewGradFriendly { get; set; }
-    public string? Category { get; set; }
-    public int? FitScore { get; set; }
-    public string? Summary { get; set; }
-    public string? Reasoning { get; set; }
-
     public JobStatus Status { get; set; } = JobStatus.Yeni;
 
     /// <summary>"li:{linkedinId}" or "js:{externalId}". Null only before the first `reprocess` after the phase 3 migration.</summary>

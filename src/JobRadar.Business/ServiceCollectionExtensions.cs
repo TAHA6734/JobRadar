@@ -1,6 +1,9 @@
 using JobRadar.Business.Collectors;
 using JobRadar.Business.Collectors.JSearch;
 using JobRadar.Business.Collectors.LinkedInEmail;
+using JobRadar.Business.Classification;
+using JobRadar.Business.Eval;
+using JobRadar.Business.Llm;
 using JobRadar.Business.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -29,6 +32,16 @@ public static class ServiceCollectionExtensions
     {
         services.AddSingleton<GmailAuth>();
         services.AddScoped<IJobCollector, GmailCollector>();
+        return services;
+    }
+
+    /// <summary>Registers the LLM client, classifier and eval. Bind LlmOptions separately.</summary>
+    public static IServiceCollection AddLlm(this IServiceCollection services)
+    {
+        services.AddSingleton<ILlmClient, AnthropicLlmClient>();
+        services.AddScoped<JobClassifier>();
+        services.AddScoped<ClassificationService>();
+        services.AddScoped<EvalService>();
         return services;
     }
 }

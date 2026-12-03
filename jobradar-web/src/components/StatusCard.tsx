@@ -34,6 +34,10 @@ export default function StatusCard() {
           </span>
         ))}
         {s.lastRuns.length === 0 && <span className="text-dim">Henüz çalışma yok</span>}
+        <span className="flex items-center gap-2" title="Bu ay LLM harcaması / aylık bütçe">
+          <span>LLM</span>
+          <span className={`num ${s.llmSpentThisMonthUsd >= s.llmBudgetUsd ? 'text-fade' : ''}`}>${s.llmSpentThisMonthUsd.toFixed(2)}/${s.llmBudgetUsd.toFixed(2)}</span>
+        </span>
         <span className="ml-auto flex gap-4 text-dim">
           <span><span className="num text-signal">{s.byFilterStatus.Passed ?? 0}</span> uygun</span>
           <span><span className="num text-fade">{s.byFilterStatus.Rejected ?? 0}</span> filtrelendi</span>

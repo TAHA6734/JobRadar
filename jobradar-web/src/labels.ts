@@ -13,3 +13,9 @@ export const sourceBadge = (j: JobItem) => {
   const js = j.seenInSources.includes('JSearch'), li = j.seenInSources.includes('LinkedInEmail')
   return js && li ? ['JSearch', 'LinkedIn'] : li ? ['LinkedIn'] : ['JSearch']
 }
+
+export const SORT_TEXT = { fitScore: 'Sıra: puana göre' }
+export const LLM_TEXT = {
+  fit: 'Uygunluk puanı', summary: 'Özet', reasoning: 'Gerekçe', tech: 'Teknolojiler', none: 'Henüz sınıflandırılmadı',
+  noDescription: 'Açıklama olmadan (yalnızca başlık ve şirket) değerlendirildi', newGradYes: 'Yeni mezuna uygun', newGradNo: 'Yeni mezuna uygun değil',
+}

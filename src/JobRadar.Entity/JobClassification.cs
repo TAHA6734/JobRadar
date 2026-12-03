@@ -1,0 +1,20 @@
+namespace JobRadar.Entity;
+
+/// <summary>One LLM verdict for a job. Unique per (JobId, Model, PromptVersion): the cache and the per-version history.</summary>
+public class JobClassification
+{
+    public int Id { get; set; }
+    public int JobId { get; set; }
+    public required string Model { get; set; }
+    public required string PromptVersion { get; set; }
+    public bool IsNewGradFriendly { get; set; }
+    public required string Category { get; set; }
+    public int FitScore { get; set; }
+    public required string Summary { get; set; }
+    public required string Reasoning { get; set; }
+    /// <summary>JSON array of strings.</summary>
+    public string TechStack { get; set; } = "[]";
+    /// <summary>False when only title/company/location were available (e.g. LinkedIn-mail-only jobs).</summary>
+    public bool InputHadDescription { get; set; }
+    public DateTime CreatedAt { get; set; }
+}

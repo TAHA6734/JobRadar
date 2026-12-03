@@ -8,6 +8,8 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
     public DbSet<JobPosting> JobPostings => Set<JobPosting>();
     public DbSet<CollectorRun> CollectorRuns => Set<CollectorRun>();
     public DbSet<ProcessedEmail> ProcessedEmails => Set<ProcessedEmail>();
+    public DbSet<JobClassification> JobClassifications => Set<JobClassification>();
+    public DbSet<LlmCall> LlmCalls => Set<LlmCall>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -19,7 +21,6 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.Title).HasMaxLength(500);
             e.Property(x => x.Company).HasMaxLength(300);
             e.Property(x => x.Location).HasMaxLength(300);
-            e.Property(x => x.Category).HasMaxLength(50);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(30);
             e.HasIndex(x => new { x.Source, x.ExternalId }).IsUnique();
             e.Property(x => x.CanonicalKey).HasMaxLength(100);
@@ -31,6 +32,25 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.FilterOverride).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FilterOverrideNote).HasMaxLength(500);
             e.Property(x => x.HumanCategory).HasMaxLength(50);
+        });
+        b.Entity<JobClassification>(e =>
+        {
+            e.Property(x => x.Model).HasMaxLength(100);
+            e.Property(x => x.PromptVersion).HasMaxLength(50);
+            e.Property(x => x.Category).HasMaxLength(50);
+            e.Property(x => x.Summary).HasMaxLength(1000);
+            e.Property(x => x.Reasoning).HasMaxLength(2000);
+            e.HasIndex(x => new { x.JobId, x.Model, x.PromptVersion }).IsUnique();
+            e.HasOne<JobPosting>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<LlmCall>(e =>
+        {
+            e.Property(x => x.Model).HasMaxLength(100);
+            e.Property(x => x.PromptVersion).HasMaxLength(50);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.Property(x => x.EstimatedCostUsd).HasPrecision(18, 8);
+            e.HasIndex(x => x.CreatedAt);
+            e.HasIndex(x => new { x.JobId, x.Model, x.PromptVersion });
         });
         b.Entity<ProcessedEmail>(e =>
         {

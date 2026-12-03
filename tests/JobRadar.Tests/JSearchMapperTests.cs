@@ -44,7 +44,6 @@ public class JSearchMapperTests
         Assert.Equal(raw.JobApplyLink, job.ExternalUrl);
         Assert.Equal(new DateTime(2026, 11, 30, 17, 0, 0, DateTimeKind.Utc), job.PostedAt);
         Assert.Equal(JobStatus.Yeni, job.Status);
-        Assert.Null(job.FitScore);
     }
 
     [Theory]
