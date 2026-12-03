@@ -21,3 +21,5 @@ export const LLM_TEXT = {
 }
 export const NON_SOFTWARE_TEXT = 'Yazılım dışı'
 export const CONFIDENCE_TEXT: Record<string, string> = { low: 'düşük güven', medium: 'orta güven', high: 'yüksek güven' }
+export const SOFTWARE_TEXT = 'Yazılım işi'
+export const CATEGORY_HEADING = { software: 'Kategori', nonSoftware: 'En yakın alan' }

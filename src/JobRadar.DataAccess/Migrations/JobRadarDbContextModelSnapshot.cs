@@ -118,7 +118,7 @@ namespace JobRadar.DataAccess.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("JobId", "Model", "PromptVersion")
+                    b.HasIndex("JobId", "Model", "PromptVersion", "InputHadDescription")
                         .IsUnique();
 
                     b.ToTable("JobClassifications");

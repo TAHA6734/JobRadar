@@ -20,8 +20,9 @@ public class EvalService(JobRadarDbContext db, ClassificationService classificat
             .Where(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null)
             .OrderBy(j => j.Id).ToListAsync(ct);
 
+        // "Current" verdict per job: the one made with a description if there is one, else the description-less one; newest within that.
         var existing = (await db.JobClassifications.Where(c => c.Model == o.Model && c.PromptVersion == pv).ToListAsync(ct))
-            .ToDictionary(c => c.JobId);
+            .GroupBy(c => c.JobId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).First());
 
         // Baseline = explicit, else the highest older version of the same model that has rows. Never re-run (no extra cost).
         var versions = (await db.JobClassifications.Where(c => c.Model == o.Model && c.PromptVersion != pv)
@@ -29,10 +30,11 @@ public class EvalService(JobRadarDbContext db, ClassificationService classificat
         int Num(string v) => int.TryParse(v.TrimStart('v'), out var n) ? n : -1;
         baselineVersion ??= versions.Where(v => Num(v) < Num(pv)).OrderByDescending(Num).FirstOrDefault();
         var baseline = baselineVersion is null ? new Dictionary<int, JobClassification>()
-            : (await db.JobClassifications.Where(c => c.Model == o.Model && c.PromptVersion == baselineVersion).ToListAsync(ct)).ToDictionary(c => c.JobId);
+            : (await db.JobClassifications.Where(c => c.Model == o.Model && c.PromptVersion == baselineVersion).ToListAsync(ct))
+                .GroupBy(c => c.JobId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).First());
 
         var budgetStopped = false;
-        foreach (var job in labeled.Where(j => !existing.ContainsKey(j.Id)))
+        foreach (var job in labeled.Where(j => !existing.TryGetValue(j.Id, out var c) || (!c.InputHadDescription && ClassificationService.HasDescription(j))))
         {
             // MaxJobsPerRun does not apply to eval; the monthly budget always does.
             var (result, stopped) = await classification.ClassifyOneAsync(job, ct);

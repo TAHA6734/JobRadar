@@ -26,7 +26,7 @@ public static class JobEndpoints
         c?.FitScore, c?.Category);
 
     private static IQueryable<JobClassification> Latest(JobRadarDbContext db, int jobId) =>
-        db.JobClassifications.Where(c => c.JobId == jobId).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id);
+        db.JobClassifications.Where(c => c.JobId == jobId).OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id);
 
     private static ClassificationDto ToDto(JobClassification c) => new(
         c.IsNewGradFriendly, c.Category, c.FitScore, c.Summary, c.Reasoning,
@@ -58,10 +58,10 @@ public static class JobEndpoints
             "labelqueue" => query.OrderBy(j => (j.FilterOverride ?? j.FilterStatus) == FilterStatus.Rejected ? 1 : 0).ThenBy(j => j.Id),
             // Highest LLM fit score first; unclassified jobs last.
             "fitscore" => desc
-                ? query.OrderBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault() == null ? 1 : 0)
-                    .ThenByDescending(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault()).ThenByDescending(j => j.Id)
-                : query.OrderBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault() == null ? 1 : 0)
-                    .ThenBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault()).ThenBy(j => j.Id),
+                ? query.OrderBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault() == null ? 1 : 0)
+                    .ThenByDescending(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault()).ThenByDescending(j => j.Id)
+                : query.OrderBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault() == null ? 1 : 0)
+                    .ThenBy(j => db.JobClassifications.Where(c => c.JobId == j.Id).OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).Select(c => (int?)c.FitScore).FirstOrDefault()).ThenBy(j => j.Id),
             "postedat" => desc ? query.OrderByDescending(j => j.PostedAt).ThenByDescending(j => j.Id) : query.OrderBy(j => j.PostedAt).ThenBy(j => j.Id),
             "title" => desc ? query.OrderByDescending(j => j.Title) : query.OrderBy(j => j.Title),
             "company" => desc ? query.OrderByDescending(j => j.Company) : query.OrderBy(j => j.Company),
@@ -72,7 +72,7 @@ public static class JobEndpoints
         var rows = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var ids = rows.Select(r => r.Id).ToList();
         var latest = (await db.JobClassifications.AsNoTracking().Where(c => ids.Contains(c.JobId)).ToListAsync())
-            .GroupBy(c => c.JobId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).First());
+            .GroupBy(c => c.JobId).ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).First());
         return Results.Ok(new PagedResult<JobListItem>(rows.Select(r => ToItem(r, latest.GetValueOrDefault(r.Id))).ToList(), total, page, pageSize));
     }
 

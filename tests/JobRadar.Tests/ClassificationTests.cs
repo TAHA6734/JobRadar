@@ -102,6 +102,155 @@ public sealed class ClassificationTests : IDisposable
     }
 
     [Fact]
+    public async Task Description_added_later_makes_a_descriptionless_verdict_stale_and_keeps_history()
+    {
+        var id = AddJob("1", description: null);
+        var fake = new FakeLlmClient(_ => FakeLlmClient.Good());
+        // Each step uses a fresh context, like the worker's per-tick scope (a long-lived context would keep the stale tracked job).
+        await Make(fake).Svc.RunPendingAsync(null, false, default);
+        Assert.False((await new JobRadarDbContext(_opts).JobClassifications.SingleAsync()).InputHadDescription);
+        // A description-less verdict is enough while there is still no description.
+        Assert.Equal(0, (await Make(fake).Svc.RunPendingAsync(null, true, default)).Candidates);
+
+        // Enrichment fills the description later (what JobMerger.Enrich does for an empty field).
+        using (var other = new JobRadarDbContext(_opts))
+        {
+            (await other.JobPostings.FindAsync(id))!.Description = "Now with a real description";
+            await other.SaveChangesAsync();
+        }
+        Assert.Equal(1, (await Make(fake).Svc.RunPendingAsync(null, true, default)).Candidates);
+
+        await Make(fake).Svc.RunPendingAsync(null, false, default);
+        var rows = await new JobRadarDbContext(_opts).JobClassifications.OrderBy(c => c.Id).ToListAsync();
+        Assert.Equal([false, true], rows.Select(r => r.InputHadDescription)); // old row kept as history
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(2, fake.Requests.Count);
+        Assert.Contains("Now with a real description", fake.Requests[1].User);
+
+        Assert.Equal(0, (await Make(fake).Svc.RunPendingAsync(null, true, default)).Candidates); // settled
+    }
+
+    [Fact]
+    public async Task Enrich_through_the_merger_triggers_reclassification()
+    {
+        var id = AddJob("1", description: null);
+        var fake = new FakeLlmClient(_ => FakeLlmClient.Good());
+        var (db, svc) = Make(fake);
+        await svc.RunPendingAsync(null, false, default);
+
+        var existing = await db.JobPostings.SingleAsync();
+        var incoming = new JobPosting { Source = "JSearch", ExternalId = "1", ExternalUrl = "u", Title = "t", Location = "l", Description = "Full text from the second source" };
+        JobRadar.Business.Dedup.JobMerger.Enrich(existing, incoming, "JSearch", DateTime.UtcNow);
+        await db.SaveChangesAsync();
+
+        Assert.Equal(1, (await svc.RunPendingAsync(null, true, default)).Candidates);
+    }
+
+    [Fact]
+    public async Task Eval_uses_the_latest_verdict_and_reclassifies_stale_descriptionless_ones()
+    {
+        var id = AddJob("1", description: null);
+        using (var db0 = new JobRadarDbContext(_opts))
+        {
+            var j = await db0.JobPostings.FindAsync(id);
+            j!.HumanIsNewGradFriendly = true; j.HumanCategory = "Backend/.NET"; j.HumanIsSoftwareRole = true; j.LabeledAt = DateTime.UtcNow;
+            await db0.SaveChangesAsync();
+        }
+        var fake = new FakeLlmClient(_ => FakeLlmClient.Good(ng: false), _ => FakeLlmClient.Good(ng: true));
+        var dir = Path.Combine(Path.GetTempPath(), "jr-eval-" + Guid.NewGuid());
+        EvalService NewEval() { var (d, sv) = Make(fake); return new EvalService(d, sv, Options.Create(_llm)); }
+        await NewEval().RunAsync(dir, default);
+
+        using (var other = new JobRadarDbContext(_opts))
+        {
+            (await other.JobPostings.FindAsync(id))!.Description = "Arrived later";
+            await other.SaveChangesAsync();
+        }
+        var (r, _) = await NewEval().RunAsync(dir, default); // must not throw on two rows, must reclassify
+        Assert.Equal(2, fake.Requests.Count);
+        Assert.Equal(1, r.LlmN);
+        Assert.Equal(1, r.Llm.TP); // current = the verdict made with the description (ng=true), not the older description-less one
+        Assert.Equal(2, await new JobRadarDbContext(_opts).JobClassifications.CountAsync());
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public void Unique_index_is_enforced_by_the_schema_and_includes_InputHadDescription()
+    {
+        using var db = new JobRadarDbContext(_opts);
+        var idx = db.Model.FindEntityType(typeof(JobClassification))!.GetIndexes().Single(i => i.IsUnique);
+        Assert.Equal(["JobId", "Model", "PromptVersion", "InputHadDescription"], idx.Properties.Select(p => p.Name));
+
+        var id = AddJob("1");
+        JobClassification Make(bool hadDescription) => new()
+        {
+            JobId = id, Model = "m", PromptVersion = "v2", IsNewGradFriendly = true, Category = "Frontend", Summary = "s", Reasoning = "r",
+            InputHadDescription = hadDescription, CreatedAt = DateTime.UtcNow,
+        };
+        db.JobClassifications.AddRange(Make(false), Make(true)); // one of each is allowed: history is kept
+        db.SaveChanges();
+        db.JobClassifications.Add(Make(true));                   // a second one with the same key is not
+        Assert.Throws<DbUpdateException>(() => db.SaveChanges());
+    }
+
+    [Fact]
+    public async Task Failed_classification_save_keeps_the_call_and_cost_and_counts_as_a_failure()
+    {
+        var id = AddJob("1");
+        using (var seed = new JobRadarDbContext(_opts)) // an existing row with the same key: the save below must conflict
+        {
+            seed.JobClassifications.Add(new JobClassification
+            {
+                JobId = id, Model = "claude-haiku-5-5", PromptVersion = "v2", IsNewGradFriendly = true, Category = "Frontend", Summary = "s", Reasoning = "r",
+                InputHadDescription = true, CreatedAt = DateTime.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+        var fake = new FakeLlmClient(_ => FakeLlmClient.Good());
+        var (db, svc) = Make(fake);
+        var job = await db.JobPostings.AsNoTracking().SingleAsync();
+
+        var (result, stopped) = await svc.ClassifyOneAsync(job, default);
+
+        Assert.Null(result);
+        Assert.False(stopped);
+        using var check = new JobRadarDbContext(_opts);
+        var call = await check.LlmCalls.SingleAsync();           // the call is on record...
+        Assert.False(call.Success);                               // ...as a failure, so the retry limit sees it
+        Assert.StartsWith("SAVE_FAILED", call.Error);
+        Assert.True(call.EstimatedCostUsd > 0);                   // ...with its cost
+        Assert.Equal(call.EstimatedCostUsd, await ClassificationService.MonthToDateSpendAsync(check, DateTime.UtcNow, default));
+        Assert.Equal(1, await check.JobClassifications.CountAsync()); // no half-written second row
+    }
+
+    [Fact]
+    public async Task One_jobs_exception_does_not_stop_the_others()
+    {
+        AddJob("a");
+        AddJob("b");
+        var n = 0;
+        var fake = new FakeLlmClient(_ => ++n == 1 ? throw new InvalidOperationException("boom") : FakeLlmClient.Good());
+        var (db, svc) = Make(fake);
+        var s = await svc.RunPendingAsync(null, false, default);
+        Assert.Equal((1, 1), (s.Classified, s.Failed));
+        Assert.Equal(1, await new JobRadarDbContext(_opts).JobClassifications.CountAsync());
+    }
+
+    [Fact]
+    public async Task Current_classification_is_the_described_one_even_if_a_descriptionless_one_is_newer()
+    {
+        var id = AddJob("1");
+        using var db = new JobRadarDbContext(_opts);
+        db.JobClassifications.AddRange(
+            new JobClassification { JobId = id, Model = "m", PromptVersion = "v2", IsNewGradFriendly = true, Category = "Frontend", Summary = "with", Reasoning = "r", InputHadDescription = true, CreatedAt = DateTime.UtcNow.AddDays(-1) },
+            new JobClassification { JobId = id, Model = "m", PromptVersion = "v2", IsNewGradFriendly = false, Category = "Frontend", Summary = "without", Reasoning = "r", InputHadDescription = false, CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var current = await db.JobClassifications.Where(c => c.JobId == id)
+            .OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id).FirstAsync();
+        Assert.Equal("with", current.Summary);
+    }
+
+    [Fact]
     public async Task Only_effectively_passed_jobs_are_candidates()
     {
         AddJob("rej", fs: FilterStatus.Rejected);

@@ -1,6 +1,6 @@
 namespace JobRadar.Entity;
 
-/// <summary>One LLM verdict for a job. Unique per (JobId, Model, PromptVersion): the cache and the per-version history.</summary>
+/// <summary>One LLM verdict for a job. Unique per (JobId, Model, PromptVersion, InputHadDescription): the cache and the history (a later description adds a row).</summary>
 public class JobClassification
 {
     public int Id { get; set; }

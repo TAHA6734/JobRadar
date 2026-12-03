@@ -41,7 +41,8 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.Confidence).HasMaxLength(10);
             e.Property(x => x.Summary).HasMaxLength(1000);
             e.Property(x => x.Reasoning).HasMaxLength(2000);
-            e.HasIndex(x => new { x.JobId, x.Model, x.PromptVersion }).IsUnique();
+            // InputHadDescription is part of the key: when a description arrives later, the new verdict is added and the old one stays as history.
+            e.HasIndex(x => new { x.JobId, x.Model, x.PromptVersion, x.InputHadDescription }).IsUnique();
             e.HasOne<JobPosting>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<LlmCall>(e =>

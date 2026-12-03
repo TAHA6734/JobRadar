@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type JobDetail, type JobItem } from '../api'
 import { Blip, JobBadges } from '../components/Badges'
-import { CATEGORIES, LABEL_TARGET, NON_SOFTWARE_TEXT } from '../labels'
+import { CATEGORIES, CATEGORY_HEADING, LABEL_TARGET, NON_SOFTWARE_TEXT, SOFTWARE_TEXT } from '../labels'
 
 /**
  * Queue: not-fully-labeled jobs, effectively Passed first, then Rejected, each by id (server sort=labelQueue).
@@ -94,11 +94,19 @@ export default function LabelPage() {
           <p className="max-h-80 max-w-[70ch] overflow-y-auto whitespace-pre-wrap text-base leading-relaxed">
             {detail ? detail.description || 'Açıklama yok. Bağlantıdan bakın.' : 'Yükleniyor…'}
           </p>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div aria-pressed={fit === true} className={`rounded-sm border-2 px-4 py-3 text-xl ${fit === true ? 'border-signal bg-signal font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${fit === true ? '!border-ink !text-ink' : ''}`}>Y</span>Yeni mezuna uygun</div>
             <div aria-pressed={fit === false} className={`rounded-sm border-2 px-4 py-3 text-xl ${fit === false ? 'border-fade bg-fade font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${fit === false ? '!border-ink !text-ink' : ''}`}>N</span>Değil</div>
-            <div aria-pressed={nonSoftware} className={`rounded-sm border-2 px-4 py-3 text-xl ${nonSoftware ? 'border-staj bg-staj font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${nonSoftware ? '!border-ink !text-ink' : ''}`}>S</span>{NON_SOFTWARE_TEXT}</div>
           </div>
+          <div role="group" aria-label="Yazılım işi mi?" className="grid grid-cols-2 overflow-hidden rounded-sm border-2 border-line">
+            <button type="button" aria-pressed={!nonSoftware} onClick={() => setNonSoftware(false)}
+              className={`px-4 py-4 text-2xl ${!nonSoftware ? 'bg-signal font-bold text-ink' : 'text-dim'}`}>{SOFTWARE_TEXT}</button>
+            <button type="button" aria-pressed={nonSoftware} onClick={() => setNonSoftware(true)}
+              className={`border-l-2 border-line px-4 py-4 text-2xl ${nonSoftware ? 'bg-staj font-bold text-ink' : 'text-dim'}`}>
+              {NON_SOFTWARE_TEXT} <span className={`${key} ml-2 text-base ${nonSoftware ? '!border-ink !text-ink' : ''}`}>S</span>
+            </button>
+          </div>
+          <h3 className="text-lg font-semibold">{nonSoftware ? CATEGORY_HEADING.nonSoftware : CATEGORY_HEADING.software}</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {CATEGORIES.map((c, i) => (
               <button key={c} onClick={() => save(c)} aria-pressed={job.humanCategory === c}
