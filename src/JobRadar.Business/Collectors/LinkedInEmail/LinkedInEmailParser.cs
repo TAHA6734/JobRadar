@@ -75,6 +75,10 @@ public static partial class LinkedInEmailParser
     /// <summary>Last 3 link-free lines of the nearest paragraph above <paramref name="markerIndex"/> that has at least 3.</summary>
     private static List<string>? FindCard(List<string> lines, int regionStart, int markerIndex)
     {
+        // Digest format: no blank lines inside the card, so anchor on the location line instead.
+        var byLocation = FindCardByLocation(lines, regionStart, markerIndex);
+        if (byLocation is not null) return byLocation;
+
         var end = markerIndex - 1; // the marker line itself is never part of a paragraph
         while (end >= regionStart)
         {
@@ -93,6 +97,26 @@ public static partial class LinkedInEmailParser
             end = start - 1;
         }
         return null;
+    }
+
+    private static readonly string[] LocationContains = ["Uzaktan", "Remote", "Hibrit", "Hybrid"];
+
+    private static bool LooksLikeLocation(string l) =>
+        l.EndsWith("Türkiye", StringComparison.OrdinalIgnoreCase)
+        || l.EndsWith("Turkey", StringComparison.OrdinalIgnoreCase)
+        || l.StartsWith("Greater ", StringComparison.OrdinalIgnoreCase)
+        || LocationContains.Any(k => l.Contains(k, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Nearest link-free location-like line above the marker; company is the line above it, title the one above that.</summary>
+    private static List<string>? FindCardByLocation(List<string> lines, int regionStart, int markerIndex)
+    {
+        var nonEmpty = new List<string>(); // nearest first
+        for (var j = markerIndex - 1; j >= regionStart; j--)
+            if (lines[j].Length > 0) nonEmpty.Add(lines[j]);
+
+        var loc = nonEmpty.FindIndex(l => !l.Contains("http", StringComparison.OrdinalIgnoreCase) && LooksLikeLocation(l));
+        if (loc < 0 || loc + 2 >= nonEmpty.Count) return null;
+        return [nonEmpty[loc + 2], nonEmpty[loc + 1], nonEmpty[loc]];
     }
 
     private static int NextNonEmpty(List<string> lines, int from)

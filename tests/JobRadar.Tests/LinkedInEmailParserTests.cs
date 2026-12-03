@@ -35,6 +35,16 @@ public class LinkedInEmailParserTests
     }
 
     [Fact]
+    public void Parses_digest_sample_without_blank_lines()
+    {
+        var job = Assert.Single(LinkedInEmailParser.Parse(ReadFixture("linkedin_alert_digest_sample.txt"), MailDate));
+        Assert.Equal("4494895312", job.ExternalId);
+        Assert.Equal("Yazılım Geliştirme Stajyeri", job.Title);
+        Assert.Equal("Medaxxa Medikal", job.Company);
+        Assert.Equal("İstanbul, Türkiye", job.Location);
+    }
+
+    [Fact]
     public void Parses_job_alert_sample()
     {
         var jobs = LinkedInEmailParser.Parse(ReadFixture("linkedin_job_alert_sample.txt"), MailDate);
