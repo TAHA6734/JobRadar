@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type JobDetail, type JobItem } from '../api'
-import { JobBadges } from '../components/Badges'
+import { Blip, JobBadges } from '../components/Badges'
 import { CATEGORIES, LABEL_TARGET } from '../labels'
 
 /**
@@ -62,40 +62,55 @@ export default function LabelPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [save, next])
 
-  const pct = Math.min(100, Math.round((labeled / LABEL_TARGET) * 100))
+  const SEG = LABEL_TARGET
+  const key = 'num inline-block min-w-[1.6em] rounded-sm border border-dim px-1 text-center text-fg'
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto max-w-4xl space-y-5">
       <div>
-        <div className="flex justify-between text-sm"><span>{labeled} / {LABEL_TARGET} tam etiketli</span><span>Kuyruk: {queue.length ? idx + 1 : 0} / {queue.length}</span></div>
-        <div className="mt-1 h-2 rounded bg-slate-200 dark:bg-slate-700"><div className="h-2 rounded bg-green-500" style={{ width: `${pct}%` }} /></div>
+        <div className="mb-1.5 flex items-baseline justify-between">
+          <span className="text-lg"><span className="num text-2xl font-medium text-signal">{labeled}</span> <span className="num text-dim">/ {LABEL_TARGET}</span> tam etiketli</span>
+          <span className="text-sm text-dim">Kuyruk <span className="num">{queue.length ? idx + 1 : 0}/{queue.length}</span></span>
+        </div>
+        <div className="flex gap-px" role="progressbar" aria-valuemin={0} aria-valuemax={LABEL_TARGET} aria-valuenow={Math.min(labeled, LABEL_TARGET)} aria-label="Etiketleme ilerlemesi">
+          {Array.from({ length: SEG }, (_, i) => <span key={i} className={`h-2.5 flex-1 ${i < labeled ? 'bg-signal' : 'bg-line'}`} />)}
+        </div>
       </div>
-      {msg && <p className="text-sm text-amber-600 dark:text-amber-400">{msg}</p>}
-      {loaded && !job && <p className="rounded border border-green-400 p-4">Etiketsiz ilan kalmadı. 🎉</p>}
+      {msg && <p role="alert" className="border-l-2 border-staj pl-2 text-staj">{msg}</p>}
+      {loaded && !job && <p className="border border-signal p-4 text-signal">Etiketsiz ilan kalmadı.</p>}
       {job && (
-        <article className="space-y-3 rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
-          <h2 className="text-xl font-semibold">{job.title}</h2>
-          <p className="text-slate-600 dark:text-slate-300">{job.company} · {job.location}</p>
-          <JobBadges job={job} />
-          {job.effectiveFilterStatus === 'Rejected' && job.filterReason && <p className="text-sm text-red-600 dark:text-red-400">Kural gerekçesi: {job.filterReason}</p>}
-          <a href={job.externalUrl} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-600 underline dark:text-blue-400">LinkedIn'de aç ↗</a>
-          <p className="max-h-72 overflow-y-auto whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">
-            {detail ? detail.description || 'Açıklama yok — bağlantıdan bakın.' : 'Yükleniyor…'}
-          </p>
-          <div className="flex gap-2">
-            <span className={`rounded px-3 py-1 text-sm ${fit === true ? 'bg-green-600 text-white' : 'bg-slate-200 dark:bg-slate-700'}`}>Y · Yeni mezuna uygun</span>
-            <span className={`rounded px-3 py-1 text-sm ${fit === false ? 'bg-red-600 text-white' : 'bg-slate-200 dark:bg-slate-700'}`}>N · Değil</span>
+        <article key={job.id} className="card-enter space-y-4 rounded-sm border border-line bg-panel p-6">
+          <div className="flex items-start gap-3">
+            <Blip job={job} />
+            <div className="min-w-0">
+              <h2 className="text-4xl font-semibold leading-tight tracking-tight">{job.title}</h2>
+              <p className="mt-1 flex flex-wrap gap-x-4 text-xl">{job.company && <span className="font-medium">{job.company}</span>}<span className="text-dim">{job.location}</span></p>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <JobBadges job={job} />
+          {job.effectiveFilterStatus === 'Rejected' && job.filterReason && <p className="border-l-2 border-fade pl-2 text-fade">Kural gerekçesi: {job.filterReason}</p>}
+          <a href={job.externalUrl} target="_blank" rel="noreferrer" className="inline-block text-sm text-both underline">LinkedIn'de aç</a>
+          <p className="max-h-80 max-w-[70ch] overflow-y-auto whitespace-pre-wrap text-base leading-relaxed">
+            {detail ? detail.description || 'Açıklama yok. Bağlantıdan bakın.' : 'Yükleniyor…'}
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <div aria-pressed={fit === true} className={`rounded-sm border-2 px-4 py-3 text-xl ${fit === true ? 'border-signal bg-signal font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${fit === true ? '!border-ink !text-ink' : ''}`}>Y</span>Yeni mezuna uygun</div>
+            <div aria-pressed={fit === false} className={`rounded-sm border-2 px-4 py-3 text-xl ${fit === false ? 'border-fade bg-fade font-semibold text-ink' : 'border-line'}`}><span className={`${key} mr-2 ${fit === false ? '!border-ink !text-ink' : ''}`}>N</span>Değil</div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {CATEGORIES.map((c, i) => (
-              <button key={c} onClick={() => save(c)}
-                className={`rounded border px-3 py-1 text-sm ${job.humanCategory === c ? 'border-blue-600' : 'border-slate-300 dark:border-slate-600'}`}>
-                <kbd className="mr-1 font-mono text-slate-500">{i + 1}</kbd>{c}
+              <button key={c} onClick={() => save(c)} aria-pressed={job.humanCategory === c}
+                className={`t flex items-center gap-2 rounded-sm border px-3 py-2.5 text-left text-base ${job.humanCategory === c ? 'border-both text-both' : 'border-line hover:border-dim'}`}>
+                <span className={key}>{i + 1}</span>{c}
               </button>
             ))}
           </div>
-          <p className="text-xs text-slate-500">Y/N → kategori (1-7) → kaydedilir ve sonraki ilana geçer · → atla · ← geri</p>
         </article>
       )}
+      <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[15px] text-dim">
+        <span><span className={key}>Y</span> <span className={key}>N</span> uygunluk</span>
+        <span><span className={key}>1</span>-<span className={key}>7</span> kategori, kaydeder ve sonrakine geçer</span>
+        <span><span className={key}>←</span> <span className={key}>→</span> geri / atla</span>
+      </p>
     </div>
   )
 }

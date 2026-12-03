@@ -1,4 +1,41 @@
+@import "@fontsource-variable/hanken-grotesk";
+@import "@fontsource/martian-mono/400.css";
+@import "@fontsource/martian-mono/500.css";
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-body { @apply bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100; }
+/* Light is the base; .dark (default, set in index.html) overrides. All pairs checked for >=4.5:1 text contrast. */
+:root {
+  --ink: #eef3f1; --panel: #ffffff; --sel: #dfeae6; --line: #c9d8d3;
+  --fg: #10242a; --dim: #46635f;
+  --signal: #0b7a50; --fade: #9b2f2d; --staj: #7a5000; --both: #0b6a93;
+}
+.dark {
+  --ink: #0c1a1e; --panel: #122429; --sel: #1a343b; --line: #244148;
+  --fg: #d6e5e1; --dim: #8aa5a2;
+  --signal: #5be3a0; --fade: #e58f8b; --staj: #f2b84b; --both: #7fd8ff;
+}
+
+@theme inline {
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, monospace;
+  --color-ink: var(--ink); --color-panel: var(--panel); --color-sel: var(--sel); --color-line: var(--line);
+  --color-fg: var(--fg); --color-dim: var(--dim);
+  --color-signal: var(--signal); --color-fade: var(--fade); --color-staj: var(--staj); --color-both: var(--both);
+  --radius-sm: 4px; --radius-md: 4px; --radius-lg: 4px;
+}
+
+body { background: var(--ink); color: var(--fg); font-family: var(--font-sans); font-size: 15px; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.85em; }
+:focus-visible { outline: 2px solid var(--both); outline-offset: 2px; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+
+/* Motion is opt-in: only for people who have not asked for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ping { 0% { transform: scale(1); opacity: .9 } 100% { transform: scale(2.6); opacity: 0 } }
+  .blip-new::after { content: ""; position: absolute; inset: 0; border-radius: 9999px; border: 1.5px solid currentColor; animation: ping 1.4s ease-out 2; }
+  @keyframes enter { from { opacity: 0; transform: translateX(14px) } to { opacity: 1; transform: none } }
+  .card-enter { animation: enter .18s ease-out; }
+  .t { transition: background-color .12s, border-color .12s, color .12s; }
+}

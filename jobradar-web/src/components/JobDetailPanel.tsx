@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, type FilterStatus, type JobDetail, type JobItem, type JobStatus } from '../api'
-import { STATUSES, STATUS_TEXT, OVERRIDE_TEXT } from '../labels'
-import { JobBadges } from './Badges'
+import { STATUSES, STATUS_TEXT, OVERRIDE_TEXT, FILTER_TEXT } from '../labels'
+import { Blip, JobBadges } from './Badges'
+
+const btn = 't rounded-sm border px-3 py-1 text-sm'
+const idle = 'border-line text-fg hover:border-dim'
 
 export default function JobDetailPanel({ id, onClose, onChanged }: { id: number; onClose: () => void; onChanged: (j: JobItem) => void }) {
   const [d, setD] = useState<JobDetail | null>(null)
@@ -21,46 +24,56 @@ export default function JobDetailPanel({ id, onClose, onChanged }: { id: number;
   }
 
   const j = d?.item
+  // Below xl this is a full-screen overlay; from xl up it is the sticky right pane of the master-detail layout.
   return (
-    <aside className="fixed inset-y-0 right-0 z-10 w-full max-w-xl overflow-y-auto border-l border-slate-200 bg-white p-5 shadow-xl dark:border-slate-700 dark:bg-slate-800">
-      <button onClick={onClose} className="float-right text-slate-500 hover:text-slate-900 dark:hover:text-white">✕ Kapat</button>
-      {err && <p className="mb-2 text-sm text-red-500">{err}</p>}
+    <aside className="card-enter fixed inset-0 z-20 overflow-y-auto bg-panel p-5 xl:static xl:z-auto xl:max-h-[calc(100vh-7rem)] xl:rounded-sm xl:border xl:border-line">
+      <button onClick={onClose} className="t float-right rounded-sm border border-line px-2 py-1 text-xs text-dim hover:text-fg">Kapat</button>
+      {err && <p role="alert" className="mb-2 text-sm text-fade">{err}</p>}
+      {!d && !err && <p className="text-dim">Yükleniyor…</p>}
       {j && d && (
-        <div className="space-y-4">
-          <div>
-            <h2 className="text-lg font-semibold">{j.title}</h2>
-            <p className="text-slate-600 dark:text-slate-300">{j.company} · {j.location}</p>
-            <div className="mt-2"><JobBadges job={j} /></div>
-            {j.effectiveFilterStatus === 'Rejected' && j.filterReason && <p className="mt-2 text-sm text-red-600 dark:text-red-400">Gerekçe: {j.filterReason}</p>}
+        <div className="space-y-5">
+          <div className="space-y-2">
+            <div className="flex items-start gap-3">
+              <Blip job={j} />
+              <div>
+                <h2 className="text-xl font-semibold leading-snug">{j.title}</h2>
+                <p className="flex flex-wrap gap-x-3 text-sm">{j.company && <span className="font-medium text-fg">{j.company}</span>}<span className="text-dim">{j.location}</span></p>
+              </div>
+            </div>
+            <JobBadges job={j} />
+            {j.effectiveFilterStatus === 'Rejected' && j.filterReason && (
+              <p className="border-l-2 border-fade pl-2 text-sm text-fade">Gerekçe: {j.filterReason}</p>
+            )}
+            <p className="num text-dim">#{j.id} ilk görülme {new Date(j.firstSeenAt + 'Z').toLocaleDateString('tr-TR')}</p>
+            <a href={j.externalUrl} target="_blank" rel="noreferrer" className="t inline-block rounded-sm bg-both px-3 py-1 text-sm font-medium text-ink hover:opacity-90">LinkedIn'de aç</a>
           </div>
-          <a href={j.externalUrl} target="_blank" rel="noreferrer" className="inline-block rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700">LinkedIn'de aç ↗</a>
 
           <section>
-            <h3 className="mb-1 text-sm font-semibold">Başvuru durumu</h3>
+            <h3 className="mb-1.5 text-sm font-semibold">Başvuru durumu</h3>
             <div className="flex flex-wrap gap-2">
               {STATUSES.map((s: JobStatus) => (
-                <button key={s} onClick={() => run(api.setStatus(j.id, s))}
-                  className={`rounded border px-3 py-1 text-sm ${j.status === s ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 dark:border-slate-600'}`}>{STATUS_TEXT[s]}</button>
+                <button key={s} onClick={() => run(api.setStatus(j.id, s))} aria-pressed={j.status === s}
+                  className={`${btn} ${j.status === s ? 'border-signal bg-signal text-ink' : idle}`}>{STATUS_TEXT[s]}</button>
               ))}
             </div>
           </section>
 
           <section>
-            <h3 className="mb-1 text-sm font-semibold">Filtre kararı (kural: {j.filterStatus === 'Passed' ? 'Uygun' : j.filterStatus === 'Rejected' ? 'Filtrelendi' : 'Bekliyor'})</h3>
+            <h3 className="mb-1.5 text-sm font-semibold">Filtre kararı <span className="font-normal text-dim">(kural: {FILTER_TEXT[j.filterStatus]})</span></h3>
             <input value={note} onChange={e => setNote(e.target.value)} placeholder="Not (isteğe bağlı)"
-              className="mb-2 w-full rounded border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-600" />
+              className="mb-2 w-full rounded-sm border border-line bg-transparent px-2 py-1 text-sm placeholder:text-dim" />
             <div className="flex flex-wrap gap-2">
               {(['Passed', 'Rejected'] as const).map((o: Exclude<FilterStatus, 'Pending'>) => (
-                <button key={o} onClick={() => run(api.setOverride(j.id, o, note))}
-                  className={`rounded border px-3 py-1 text-sm ${j.filterOverride === o ? 'border-amber-600 bg-amber-600 text-white' : 'border-slate-300 dark:border-slate-600'}`}>{OVERRIDE_TEXT[o]}</button>
+                <button key={o} onClick={() => run(api.setOverride(j.id, o, note))} aria-pressed={j.filterOverride === o}
+                  className={`${btn} ${j.filterOverride === o ? 'border-staj bg-staj text-ink' : idle}`}>{OVERRIDE_TEXT[o]}</button>
               ))}
-              <button onClick={() => run(api.setOverride(j.id, null))} className="rounded border border-slate-300 px-3 py-1 text-sm dark:border-slate-600">Kurala bırak</button>
+              <button onClick={() => run(api.setOverride(j.id, null))} className={`${btn} ${idle}`}>Kurala bırak</button>
             </div>
           </section>
 
           <section>
-            <h3 className="mb-1 text-sm font-semibold">Açıklama</h3>
-            <p className="whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{d.description || 'Açıklama yok (LinkedIn e-postasından geldi; bağlantıdan bakın).'}</p>
+            <h3 className="mb-1.5 text-sm font-semibold">Açıklama</h3>
+            <p className="max-w-[72ch] whitespace-pre-wrap text-sm leading-relaxed">{d.description || 'Açıklama yok. LinkedIn e-postasından geldi; bağlantıdan bakın.'}</p>
           </section>
         </div>
       )}

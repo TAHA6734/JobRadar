@@ -2,42 +2,56 @@ import { useEffect, useState } from 'react'
 import { api, type Stats } from '../api'
 
 const LOGIN_CMD = 'dotnet run --project src/JobRadar.Worker -- gmail-login'
+const TICKS = 20
 
+/** Compact top strip: quota ticks, last runs, Gmail re-login warning. */
 export default function StatusCard() {
   const [s, setS] = useState<Stats | null>(null)
   const [err, setErr] = useState('')
+  const [showCmd, setShowCmd] = useState(false)
   useEffect(() => { api.stats().then(setS).catch(e => setErr(e.message)) }, [])
-  if (err) return <div className="rounded border border-red-300 p-3 text-sm text-red-600">{err}</div>
-  if (!s) return null
-  const pct = Math.min(100, Math.round((s.jSearchUsedThisMonth / s.jSearchLimit) * 100))
+  if (err) return <div role="alert" className="border-b border-line px-4 py-1.5 text-sm text-fade">{err}</div>
+  if (!s) return <div className="h-9 border-b border-line" />
+  const on = Math.round((s.jSearchUsedThisMonth / s.jSearchLimit) * TICKS)
+  const hot = s.jSearchUsedThisMonth / s.jSearchLimit > 0.85
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm dark:border-slate-700 dark:bg-slate-800">
-      <h2 className="font-semibold">Sistem durumu</h2>
-      {s.gmailReauthRequired && (
-        <div className="rounded border border-amber-400 bg-amber-50 p-3 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
-          <p className="font-medium">Gmail yeniden giriş gerekiyor (token süresi dolmuş).</p>
-          <code className="mt-1 block break-all rounded bg-black/10 p-1 text-xs">{LOGIN_CMD}</code>
-          <button className="mt-1 text-xs underline" onClick={() => navigator.clipboard.writeText(LOGIN_CMD)}>Komutu kopyala</button>
+    <div className="border-b border-line bg-panel text-[13px]">
+      <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-1.5">
+        <span className="flex items-center gap-2" title="JSearch bu ay kullanılan istek">
+          <span>JSearch kotası</span>
+          <span className="flex gap-px" aria-hidden>
+            {Array.from({ length: TICKS }, (_, i) => <span key={i} className={`h-3 w-1 ${i < on ? (hot ? 'bg-fade' : 'bg-signal') : 'bg-line'}`} />)}
+          </span>
+          <span className="num">{s.jSearchUsedThisMonth}/{s.jSearchLimit}</span>
+        </span>
+        {s.lastRuns.map(r => (
+          <span key={r.source} className="flex items-center gap-1.5" title={r.error ?? undefined}>
+            <span className={`h-1.5 w-1.5 rounded-full ${r.error ? 'bg-fade' : 'bg-signal'}`} aria-hidden />
+            <span>{r.source}</span>
+            <span className="num text-dim">{new Date(r.ranAt + 'Z').toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+            <span className="num text-dim">+{r.inserted}</span>
+            {r.error && <span className="text-fade">{r.error}</span>}
+          </span>
+        ))}
+        {s.lastRuns.length === 0 && <span className="text-dim">Henüz çalışma yok</span>}
+        <span className="ml-auto flex gap-4 text-dim">
+          <span><span className="num text-signal">{s.byFilterStatus.Passed ?? 0}</span> uygun</span>
+          <span><span className="num text-fade">{s.byFilterStatus.Rejected ?? 0}</span> filtrelendi</span>
+          <span><span className="num text-fg">{s.labeled}</span> etiketli</span>
+          <span><span className="num text-fg">{s.total}</span> ilan</span>
+        </span>
+        {s.gmailReauthRequired && (
+          <button onClick={() => setShowCmd(v => !v)} aria-expanded={showCmd}
+            className="rounded-sm border border-staj px-2 py-0.5 font-medium text-staj">Gmail girişi gerekli: komutu göster</button>
+        )}
+      </div>
+      {s.gmailReauthRequired && showCmd && (
+        <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-3 px-4 pb-2">
+          <span className="text-dim">Token süresi dolmuş. Terminalde çalıştırın:</span>
+          <code className="num rounded-sm bg-ink px-2 py-1">{LOGIN_CMD}</code>
+          <button className="underline" onClick={() => navigator.clipboard.writeText(LOGIN_CMD)}>Komutu kopyala</button>
         </div>
       )}
-      <div>
-        <div className="flex justify-between"><span>JSearch kotası (bu ay)</span><span>{s.jSearchUsedThisMonth} / {s.jSearchLimit}</span></div>
-        <div className="mt-1 h-2 rounded bg-slate-200 dark:bg-slate-700"><div className={`h-2 rounded ${pct > 85 ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${pct}%` }} /></div>
-      </div>
-      <ul className="space-y-1">
-        {s.lastRuns.map(r => (
-          <li key={r.source} className="flex justify-between gap-2">
-            <span>{r.source}</span>
-            <span className={r.error ? 'text-red-500' : 'text-slate-500 dark:text-slate-400'}>
-              {new Date(r.ranAt + 'Z').toLocaleString('tr-TR')} · {r.fetched} çekildi, {r.inserted} yeni{r.error ? ` · ${r.error}` : ''}
-            </span>
-          </li>
-        ))}
-        {s.lastRuns.length === 0 && <li className="text-slate-500">Henüz çalışma yok.</li>}
-      </ul>
-      <div className="text-slate-500 dark:text-slate-400">
-        Toplam {s.total} ilan · Uygun {s.byFilterStatus.Passed ?? 0} · Filtrelendi {s.byFilterStatus.Rejected ?? 0} · Bekliyor {s.byFilterStatus.Pending ?? 0} · Etiketli {s.labeled}
-      </div>
     </div>
   )
 }
