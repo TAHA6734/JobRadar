@@ -1,0 +1,25 @@
+using JobRadar.Entity;
+
+namespace JobRadar.API;
+
+public record JobListItem(
+    int Id, string Title, string? Company, string Location, string Source, string SeenInSources, string ExternalUrl,
+    JobStatus Status, FilterStatus FilterStatus, string? FilterReason, FilterStatus? FilterOverride, FilterStatus EffectiveFilterStatus,
+    bool IsInternship, DateTime FirstSeenAt, DateTime? PostedAt,
+    bool? HumanIsNewGradFriendly, string? HumanCategory, bool IsLabeled);
+
+public record JobDetail(
+    JobListItem Item, string? Description, string? FilterOverrideNote, DateTime? LabeledAt);
+
+public record PagedResult<T>(List<T> Items, int Total, int Page, int PageSize);
+
+public record StatusRequest(string? Status);
+public record FilterOverrideRequest(string? Override, string? Note);
+/// <summary>Both set = fully labeled; both null = clear the label.</summary>
+public record LabelRequest(bool? IsNewGradFriendly, string? Category);
+
+public record RunInfo(string Source, DateTime RanAt, int RequestCount, int Fetched, int Inserted, string? Error);
+public record StatsResponse(
+    int Total, int Labeled,
+    Dictionary<string, int> BySource, Dictionary<string, int> ByFilterStatus, Dictionary<string, int> ByStatus,
+    List<RunInfo> LastRuns, int JSearchUsedThisMonth, int JSearchLimit, bool GmailReauthRequired);

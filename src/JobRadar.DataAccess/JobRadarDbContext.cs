@@ -28,6 +28,9 @@ public class JobRadarDbContext(DbContextOptions<JobRadarDbContext> options) : Db
             e.Property(x => x.SeenInSources).HasMaxLength(200);
             e.Property(x => x.FilterStatus).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.FilterReason).HasMaxLength(300);
+            e.Property(x => x.FilterOverride).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.FilterOverrideNote).HasMaxLength(500);
+            e.Property(x => x.HumanCategory).HasMaxLength(50);
         });
         b.Entity<ProcessedEmail>(e =>
         {

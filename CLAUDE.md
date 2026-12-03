@@ -64,3 +64,8 @@ Showcase project: it must demonstrate deliberate AI engineering
 - Always start in plan mode; wait for approval before writing code
 - Work only on the current phase
 - After each phase: build passes, explain how to run/test, suggest commit message
+## Phase 5 notes (API + dashboard)
+- Effective filter = `FilterOverride ?? FilterStatus`. `FilterOverride*` and the human label (`HumanIsNewGradFriendly` + `HumanCategory`, both required = "fully labeled") are NEVER written by ingest/reprocess; `JobMerger.MergeDuplicate` carries them over.
+- UI wording: filter = Uygun / Filtrelendi / Bekliyor; "Elendi" is only an application Status. Overrides: "Elle geçirildi" / "Elle filtrelendi".
+- Run: `dotnet ef database update --project src/JobRadar.DataAccess --startup-project src/JobRadar.Worker`, then
+  `dotnet run --project src/JobRadar.API` (http://localhost:5138) and `cd jobradar-web && npm install && npm run dev` (http://localhost:5173, proxies /api).

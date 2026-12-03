@@ -34,7 +34,7 @@ public static class JobFilter
         return new(FilterStatus.Passed, null, internship);
     }
 
-    /// <summary>Evaluates and writes the result onto the posting.</summary>
+    /// <summary>Evaluates and writes the result onto the posting. Never touches FilterOverride or the human label.</summary>
     public static void Apply(JobPosting job, FilterOptions o)
     {
         var r = Evaluate(job.Title, job.Description, o);

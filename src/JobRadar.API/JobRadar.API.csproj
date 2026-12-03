@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\JobRadar.Business\JobRadar.Business.csproj" />
+    <ProjectReference Include="..\JobRadar.DataAccess\JobRadar.DataAccess.csproj" />
+    <ProjectReference Include="..\JobRadar.Entity\JobRadar.Entity.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

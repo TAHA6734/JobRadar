@@ -35,6 +35,19 @@ public static class JobMerger
         survivor.FitScore ??= loser.FitScore;
         survivor.Summary ??= loser.Summary;
         survivor.Reasoning ??= loser.Reasoning;
+
+        // Manual work (override, human label) must survive a merge.
+        if (survivor.FilterOverride is null && loser.FilterOverride is not null)
+        {
+            survivor.FilterOverride = loser.FilterOverride;
+            survivor.FilterOverrideNote = loser.FilterOverrideNote;
+        }
+        if (survivor.LabeledAt is null && loser.LabeledAt is not null)
+        {
+            survivor.HumanIsNewGradFriendly = loser.HumanIsNewGradFriendly;
+            survivor.HumanCategory = loser.HumanCategory;
+            survivor.LabeledAt = loser.LabeledAt;
+        }
     }
 
     public static string AddSource(string seen, string source)

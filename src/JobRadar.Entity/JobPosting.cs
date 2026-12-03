@@ -33,4 +33,13 @@ public class JobPosting
     public FilterStatus FilterStatus { get; set; } = FilterStatus.Pending;
     public string? FilterReason { get; set; }
     public bool IsInternship { get; set; }
+
+    // Manual decisions (phase 5). reprocess / ingest NEVER write these. Effective filter = FilterOverride ?? FilterStatus.
+    public FilterStatus? FilterOverride { get; set; }
+    public string? FilterOverrideNote { get; set; }
+
+    // Human label for the phase 4 eval set. "Fully labeled" = both fields set.
+    public bool? HumanIsNewGradFriendly { get; set; }
+    public string? HumanCategory { get; set; }
+    public DateTime? LabeledAt { get; set; }
 }

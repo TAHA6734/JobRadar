@@ -93,6 +93,14 @@ namespace JobRadar.DataAccess.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("FilterOverride")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("FilterOverrideNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("FilterReason")
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
@@ -108,11 +116,21 @@ namespace JobRadar.DataAccess.Migrations
                     b.Property<int?>("FitScore")
                         .HasColumnType("int");
 
+                    b.Property<string>("HumanCategory")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool?>("HumanIsNewGradFriendly")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsInternship")
                         .HasColumnType("bit");
 
                     b.Property<bool?>("IsNewGradFriendly")
                         .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LabeledAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime>("LastSeenAt")
                         .HasColumnType("datetime2");
