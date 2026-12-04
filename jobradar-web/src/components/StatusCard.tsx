@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Stats } from '../api'
+import { formatUsd } from '../labels'
 
 const LOGIN_CMD = 'dotnet run --project src/JobRadar.Worker -- gmail-login'
 const TICKS = 20
@@ -34,9 +35,13 @@ export default function StatusCard() {
           </span>
         ))}
         {s.lastRuns.length === 0 && <span className="text-dim">Henüz çalışma yok</span>}
-        <span className="flex items-center gap-2" title="Bu ay LLM harcaması / aylık bütçe">
-          <span>LLM</span>
-          <span className={`num ${s.llmSpentThisMonthUsd >= s.llmBudgetUsd ? 'text-fade' : ''}`}>${s.llmSpentThisMonthUsd.toFixed(2)}/${s.llmBudgetUsd.toFixed(2)}</span>
+        <span className="flex items-center gap-2" title="Bu ay sınıflandırıcı harcaması / aylık bütçe">
+          <span>Sınıflandırma</span>
+          <span className={`num ${s.llmSpentThisMonthUsd >= s.llmBudgetUsd ? 'text-fade' : ''}`}>{formatUsd(s.llmSpentThisMonthUsd)} / {formatUsd(s.llmBudgetUsd)}</span>
+        </span>
+        <span className="flex items-center gap-2" title="Bu ay Başvuru Asistanı harcaması / aylık bütçe">
+          <span>Asistan</span>
+          <span className={`num ${s.agentSpentThisMonthUsd >= s.agentBudgetUsd ? 'text-fade' : ''}`}>{formatUsd(s.agentSpentThisMonthUsd)} / {formatUsd(s.agentBudgetUsd)}</span>
         </span>
         <span className="ml-auto flex gap-4 text-dim">
           <span><span className="num text-signal">{s.byFilterStatus.Passed ?? 0}</span> uygun</span>

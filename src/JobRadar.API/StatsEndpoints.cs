@@ -1,3 +1,4 @@
+using JobRadar.Business.Agent;
 using JobRadar.Business.Classification;
 using JobRadar.Business.Collectors.JSearch;
 using JobRadar.Business.Collectors.LinkedInEmail;
@@ -37,6 +38,7 @@ public static class StatsEndpoints
             await jobs.CountAsync(),
             await jobs.CountAsync(j => j.HumanIsNewGradFriendly != null && j.HumanCategory != null && j.HumanIsSoftwareRole != null),
             bySource, byFilter, byStatus, last, used, JSearchOptions.MonthlyRequestLimit, reauth,
-            await ClassificationService.MonthToDateSpendAsync(db, now, default), config.GetValue("Llm:MonthlyBudgetUsd", 2m)));
+            await ClassificationService.MonthToDateSpendAsync(db, now, default), config.GetValue("Llm:MonthlyBudgetUsd", 2m),
+            await AgentRunner.MonthToDateSpendAsync(db, now, default), config.GetValue("Agent:MonthlyBudgetUsd", 1m)));
     }
 }

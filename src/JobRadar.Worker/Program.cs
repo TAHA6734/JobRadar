@@ -118,13 +118,13 @@ if (args.Contains("assist"))
     return;
 }
 
-// Eval against human labels; writes docs/eval/eval-YYYY-MM-DD.md (run from the repo root): -- eval
+// Eval against human labels; writes <repo root>/docs/eval/eval-YYYY-MM-DD.md (repo root = nearest parent with JobRadar.slnx, so the cwd does not matter): -- eval
 if (args.Contains("eval"))
 {
     var bi = Array.IndexOf(args, "--baseline");
     var baseline = bi >= 0 && bi + 1 < args.Length ? args[bi + 1] : null;
     using var scope = host.Services.CreateScope();
-    var (r, path) = await scope.ServiceProvider.GetRequiredService<EvalService>().RunAsync(Path.Combine("docs", "eval"), CancellationToken.None, baseline);
+    var (r, path) = await scope.ServiceProvider.GetRequiredService<EvalService>().RunAsync(Path.Combine(FindRepoRoot(), "docs", "eval"), CancellationToken.None, baseline);
     Console.WriteLine($"n={r.N} llm-n={r.LlmN} rule-F1={r.Rule.F1:F3} llm-F1={r.Llm.F1:F3} combined-F1={r.Combined.F1:F3} cost=${r.Run.CostUsd:F4}" + (r.Comparison is { } c ? $" {c.BaselineVersion}-F1={c.Baseline.F1:F3} {c.CurrentVersion}-F1={c.Current.F1:F3}" : ""));
     if (Math.Min(r.N, r.LlmN) < EvalReport.MinSample) Console.WriteLine("Örneklem küçük, sonuçlar yönlendirici değil.");
     Console.WriteLine("Report: " + path);
@@ -132,3 +132,10 @@ if (args.Contains("eval"))
 }
 
 host.Run();
+
+static string FindRepoRoot()
+{
+    for (var dir = new DirectoryInfo(Directory.GetCurrentDirectory()); dir is not null; dir = dir.Parent)
+        if (File.Exists(Path.Combine(dir.FullName, "JobRadar.slnx"))) return dir.FullName;
+    return Directory.GetCurrentDirectory(); // not inside the repo: fall back to ./docs/eval
+}

@@ -7,7 +7,7 @@ public record JobListItem(
     JobStatus Status, FilterStatus FilterStatus, string? FilterReason, FilterStatus? FilterOverride, FilterStatus EffectiveFilterStatus,
     bool IsInternship, DateTime FirstSeenAt, DateTime? PostedAt,
     bool? HumanIsNewGradFriendly, string? HumanCategory, bool? HumanIsSoftwareRole, bool IsLabeled,
-    int? FitScore, string? LlmCategory);
+    int? FitScore, string? LlmCategory, bool? InputHadDescription);
 
 public record ClassificationDto(
     bool IsNewGradFriendly, string Category, int FitScore, string Summary, string Reasoning, string[] TechStack,
@@ -28,4 +28,4 @@ public record StatsResponse(
     int Total, int Labeled,
     Dictionary<string, int> BySource, Dictionary<string, int> ByFilterStatus, Dictionary<string, int> ByStatus,
     List<RunInfo> LastRuns, int JSearchUsedThisMonth, int JSearchLimit, bool GmailReauthRequired,
-    decimal LlmSpentThisMonthUsd, decimal LlmBudgetUsd);
+    decimal LlmSpentThisMonthUsd, decimal LlmBudgetUsd, decimal AgentSpentThisMonthUsd, decimal AgentBudgetUsd);

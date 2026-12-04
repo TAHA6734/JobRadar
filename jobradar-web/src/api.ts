@@ -7,7 +7,7 @@ export interface JobItem {
   filterOverride: FilterStatus | null; effectiveFilterStatus: FilterStatus; isInternship: boolean
   firstSeenAt: string; postedAt: string | null
   humanIsNewGradFriendly: boolean | null; humanCategory: string | null; humanIsSoftwareRole: boolean | null; isLabeled: boolean
-  fitScore: number | null; llmCategory: string | null
+  fitScore: number | null; llmCategory: string | null; inputHadDescription: boolean | null
 }
 export interface Classification {
   isNewGradFriendly: boolean; category: string; fitScore: number; summary: string; reasoning: string; techStack: string[]
@@ -20,7 +20,7 @@ export interface RunInfo { source: string; ranAt: string; requestCount: number; 
 export interface Stats {
   total: number; labeled: number; bySource: Record<string, number>; byFilterStatus: Record<string, number>
   byStatus: Record<string, number>; lastRuns: RunInfo[]; jSearchUsedThisMonth: number; jSearchLimit: number
-  gmailReauthRequired: boolean; llmSpentThisMonthUsd: number; llmBudgetUsd: number
+  gmailReauthRequired: boolean; llmSpentThisMonthUsd: number; llmBudgetUsd: number; agentSpentThisMonthUsd: number; agentBudgetUsd: number
 }
 
 export type AgentStatus = 'Pending' | 'Running' | 'Completed' | 'Failed'
@@ -35,13 +35,27 @@ export interface AgentRun {
   webSearchCount: number; estimatedCostUsd: number; error: string | null; report: AgentReport | null; steps: AgentStep[]
 }
 
+const API_DOWN = "API'ye ulaşılamadı. Sunucu hâlâ başlıyor olabilir, birkaç saniye sonra tekrar dene."
+
+/** Parses a body only when it is non-empty JSON; never throws. */
+async function readJson(res: Response): Promise<any> {
+  const text = await res.text().catch(() => '')
+  if (!text.trim()) return null
+  try { return JSON.parse(text) } catch { return null }
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } })
+  let res: Response
+  try { res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } }) }
+  catch { throw new Error(API_DOWN) } // network error
   if (!res.ok) {
-    const body = await res.json().catch(() => null)
-    throw new Error(body?.error ?? `İstek başarısız (${res.status}). API çalışıyor mu?`)
+    if ([502, 503, 504].includes(res.status)) throw new Error(API_DOWN) // Vite proxy answers 502 with an empty body while the API starts
+    const body = await readJson(res)
+    throw new Error(`İstek başarısız (${res.status})${typeof body?.error === 'string' ? ': ' + body.error : '.'}`)
   }
-  return res.json()
+  const body = await readJson(res)
+  if (body === null) throw new Error(`Sunucudan geçersiz yanıt geldi (${res.status}). Biraz sonra tekrar dene.`)
+  return body as T
 }
 const patch = <T,>(url: string, body: unknown) => call<T>(url, { method: 'PATCH', body: JSON.stringify(body) })
 

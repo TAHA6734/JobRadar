@@ -19,3 +19,6 @@ token*.json
 *.token
 secrets/
 appsettings.*.local.json
+
+# start.ps1 process ids
+.jobradar-pids

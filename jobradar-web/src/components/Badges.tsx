@@ -1,5 +1,5 @@
 import type { JobItem } from '../api'
-import { FILTER_TEXT, OVERRIDE_TEXT, STATUS_TEXT, sourceBadge } from '../labels'
+import { FILTER_TEXT, LLM_TEXT, OVERRIDE_TEXT, STATUS_TEXT, sourceBadge } from '../labels'
 
 /** Radar mark. Meaning is never carried by it alone: callers also render text tags; title/aria-label spell it out. */
 export function Blip({ job, fresh = false }: { job: JobItem; fresh?: boolean }) {
@@ -41,6 +41,7 @@ export function JobBadges({ job }: { job: JobItem }) {
       {job.status !== 'Yeni' && <Tag tone="dim">{STATUS_TEXT[job.status]}</Tag>}
       {job.isLabeled && <Tag tone="signal">Etiketli</Tag>}
       {job.fitScore !== null && <Tag tone={job.fitScore >= 70 ? 'signal' : job.fitScore >= 40 ? 'staj' : 'dim'}><span className="num" title="LLM uygunluk puanı">{job.fitScore}</span> puan</Tag>}
+      {job.fitScore !== null && job.inputHadDescription === false && <Tag tone="dim">{LLM_TEXT.noDescriptionShort}</Tag>}
     </span>
   )
 }

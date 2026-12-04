@@ -17,6 +17,7 @@ export const sourceBadge = (j: JobItem) => {
 export const SORT_TEXT = { fitScore: 'Sıra: puana göre' }
 export const LLM_TEXT = {
   fit: 'Uygunluk puanı', summary: 'Özet', reasoning: 'Gerekçe', tech: 'Teknolojiler', none: 'Henüz sınıflandırılmadı',
+  noDescriptionShort: 'açıklama yok, puan güvenilmez',
   noDescription: 'Açıklama olmadan (yalnızca başlık ve şirket) değerlendirildi', newGradYes: 'Yeni mezuna uygun', newGradNo: 'Yeni mezuna uygun değil',
 }
 export const NON_SOFTWARE_TEXT = 'Yazılım dışı'
@@ -55,3 +56,6 @@ export const AGENT_TEXT = {
     model_turn: 'Model yanıtı kesildi, yeniden deneniyor',
   } as Record<string, string>,
 }
+
+/** Under $1: 4 decimals ($0.0174), otherwise 2 ($1.00). */
+export const formatUsd = (n: number) => '$' + n.toFixed(n < 1 ? 4 : 2)

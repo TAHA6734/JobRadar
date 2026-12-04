@@ -23,7 +23,7 @@ public static class JobEndpoints
         j.IsInternship, j.FirstSeenAt, j.PostedAt,
         j.HumanIsNewGradFriendly, j.HumanCategory, j.HumanIsSoftwareRole,
         j.HumanIsNewGradFriendly != null && j.HumanCategory != null && j.HumanIsSoftwareRole != null,
-        c?.FitScore, c?.Category);
+        c?.FitScore, c?.Category, c?.InputHadDescription);
 
     private static IQueryable<JobClassification> Latest(JobRadarDbContext db, int jobId) =>
         db.JobClassifications.Where(c => c.JobId == jobId).OrderByDescending(c => c.InputHadDescription).ThenByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id);
@@ -92,7 +92,7 @@ public static class JobEndpoints
         if (j is null) return NotFound();
         j.Status = st;
         await db.SaveChangesAsync();
-        return Results.Ok(ToItem(j));
+        return Results.Ok(ToItem(j, await Latest(db, id).AsNoTracking().FirstOrDefaultAsync()));
     }
 
     private static async Task<IResult> SetOverride(JobRadarDbContext db, int id, FilterOverrideRequest req)
@@ -109,7 +109,7 @@ public static class JobEndpoints
         j.FilterOverride = value;
         j.FilterOverrideNote = value is null || string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim()[..Math.Min(req.Note.Trim().Length, 500)];
         await db.SaveChangesAsync();
-        return Results.Ok(ToItem(j));
+        return Results.Ok(ToItem(j, await Latest(db, id).AsNoTracking().FirstOrDefaultAsync()));
     }
 
     private static async Task<IResult> SetLabel(JobRadarDbContext db, int id, LabelRequest req)
@@ -126,7 +126,7 @@ public static class JobEndpoints
         j.HumanIsSoftwareRole = req.IsSoftwareRole;
         j.LabeledAt = req.Category is null ? null : DateTime.UtcNow;
         await db.SaveChangesAsync();
-        return Results.Ok(ToItem(j));
+        return Results.Ok(ToItem(j, await Latest(db, id).AsNoTracking().FirstOrDefaultAsync()));
     }
 
     private static IResult NotFound() => Results.NotFound(new { error = "İlan bulunamadı." });

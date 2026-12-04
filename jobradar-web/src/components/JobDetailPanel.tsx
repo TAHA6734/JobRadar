@@ -53,7 +53,7 @@ export default function JobDetailPanel({ id, onClose, onChanged }: { id: number;
             <h3 className="mb-1.5 text-sm font-semibold">Yapay zekâ değerlendirmesi</h3>
             {d.classification ? (
               <div className="space-y-2 text-sm">
-                <p><span className="num text-xl font-semibold text-signal">{d.classification.fitScore}</span> <span className="text-dim">/ 100 {LLM_TEXT.fit}</span></p>
+                <p><span className="num text-xl font-semibold text-signal">{d.classification.fitScore}</span> <span className="text-dim">/ 100 {LLM_TEXT.fit}</span>{!d.classification.inputHadDescription && <span className="text-staj"> · {LLM_TEXT.noDescriptionShort}</span>}</p>
                 <p className="flex flex-wrap gap-1.5"><Tag tone={d.classification.isNewGradFriendly ? 'signal' : 'fade'}>{d.classification.isNewGradFriendly ? LLM_TEXT.newGradYes : LLM_TEXT.newGradNo}</Tag><Tag tone="dim">{d.classification.category}</Tag>{d.classification.isSoftwareRole === false && <Tag tone="staj">{NON_SOFTWARE_TEXT}</Tag>}{d.classification.confidence && <Tag tone="dim">{CONFIDENCE_TEXT[d.classification.confidence] ?? d.classification.confidence}</Tag>}</p>
                 <p className="max-w-[72ch]">{d.classification.summary}</p>
                 <p className="max-w-[72ch] text-dim">{LLM_TEXT.reasoning}: {d.classification.reasoning}</p>

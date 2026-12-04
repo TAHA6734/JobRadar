@@ -29,7 +29,7 @@ Showcase project: it must demonstrate deliberate AI engineering
 - JSearch data quirks: `job_country` is unreliable (shows "US" for Istanbul) → use `job_location`;
   `job_uid` equals the LinkedIn job id only for LinkedIn-published jobs → for dedup use the id parsed from `ExternalUrl` (CanonicalKey).
 - Gmail: LinkedIn alert emails, every 3h, scope gmail.readonly only.
-  OAuth credentials file lives OUTSIDE the repo: C:\Users\ttaha\secrets\jobradar\credentials.json
+  OAuth credentials file lives OUTSIDE the repo: %USERPROFILE%\secrets\jobradar\credentials.json
   (path read from user-secrets). Testing-mode tokens expire after 7 days → handle gracefully.
 - Sample API response for development/tests: tests/fixtures/jsearch_sample.json
   → use it instead of calling the real API whenever possible.
@@ -75,7 +75,7 @@ Showcase project: it must demonstrate deliberate AI engineering
 - `ILlmClient` (provider-agnostic) with `AnthropicLlmClient` (official `Anthropic` NuGet SDK, structured outputs via `output_config.format`; no forced tool_choice, newer models reject it). Model/prices/budget in appsettings `Llm`; key only via `dotnet user-secrets set "Llm:ApiKey" ... --project src/JobRadar.Worker`.
 - Prompt: `prompts/classifier.v1.md` (version = file name token). Results in `JobClassifications` (unique JobId+Model+PromptVersion = cache), every attempt in `LlmCalls` (cost). Job text is untrusted: fixed `<job_posting>` block, look-alike tags stripped, output schema-validated.
 - Budget: `Llm:MonthlyBudgetUsd` (default 2) checked before every call; `Llm:MaxJobsPerRun` (default 30). Worker classifies effectively-Passed jobs after ingest when `Llm:ApiKey` is set.
-- Commands (run from repo root): `dotnet run --project src/JobRadar.Worker -- classify [--limit N] [--dry-run]` and `-- eval` (writes `docs/eval/eval-YYYY-MM-DD.md`; states n first and warns when n < 50).
+- Commands (run from repo root): `dotnet run --project src/JobRadar.Worker -- classify [--limit N] [--dry-run]` and `-- eval` (writes `docs/eval/eval-YYYY-MM-DD.md` under the repo root, whatever the working directory; states n first and warns when n < 50).
 - Human labels are never shown next to LLM output on the labeling screen (keeps eval blind). Rule filter eval uses raw `FilterStatus`, not the override.
 
 ### Prompt v2 (Phase 4, round 2)
