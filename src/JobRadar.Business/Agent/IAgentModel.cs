@@ -33,5 +33,6 @@ public record WebSearchResult(string Text, IReadOnlyList<WebSource> Sources, int
 /// <summary>Runs a web search for an already validated query. It never sees the CV or the posting.</summary>
 public interface IWebSearcher
 {
-    Task<WebSearchResult> SearchAsync(string query, CancellationToken ct);
+    /// <summary>maxSearches = how many searches this call may still run (the run's remaining allowance).</summary>
+    Task<WebSearchResult> SearchAsync(string query, int maxSearches, CancellationToken ct);
 }

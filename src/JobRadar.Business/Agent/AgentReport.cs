@@ -19,21 +19,29 @@ public record AgentReport(
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
 
-    /// <summary>Input schema of the save_report tool.</summary>
+    /// <summary>
+    /// Input schema of save_report: everything except the cover letter. Short fields first, long strings last: a long string followed by more
+    /// fields is where the model used to run on into the next field (live runs #2, #4, #5).
+    /// </summary>
     public const string Schema = """
     {"type":"object","additionalProperties":false,
-     "required":["fitSummary","strengths","gaps","companyBrief","coverLetterDraft","interviewQuestions"],
+     "required":["strengths","gaps","interviewQuestions","companyBrief","fitSummary"],
      "properties":{
-      "fitSummary":{"type":"string","description":"2-4 sentences: how well the candidate fits this posting."},
       "strengths":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["claim","cvEvidence"],
         "properties":{"claim":{"type":"string"},"cvEvidence":{"type":"string","description":"Concrete evidence quoted or paraphrased from the CV."}}}},
       "gaps":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["skill","learningTip"],
         "properties":{"skill":{"type":"string"},"learningTip":{"type":"string","description":"One short learning suggestion."}}}},
+      "interviewQuestions":{"type":"array","items":{"type":"string"},"description":"3 to 5 questions."},
       "companyBrief":{"type":"object","additionalProperties":false,"required":["text","sources"],
         "properties":{"text":{"type":"string","description":"Only facts from web search results; 'Kaynak bulunamadı.' if there are none."},
                       "sources":{"type":"array","items":{"type":"string"},"description":"URLs returned by search_company."}}},
-      "coverLetterDraft":{"type":"string","description":"Turkish if the posting is Turkish, else English. Use [E-POSTA] and [TELEFON] placeholders."},
-      "interviewQuestions":{"type":"array","items":{"type":"string"},"description":"3 to 5 questions."}}}
+      "fitSummary":{"type":"string","description":"2-4 sentences: how well the candidate fits this posting."}}}
+    """;
+
+    /// <summary>Input schema of save_cover_letter: one string field.</summary>
+    public const string CoverLetterSchema = """
+    {"type":"object","additionalProperties":false,"required":["coverLetterDraft"],
+     "properties":{"coverLetterDraft":{"type":"string","description":"Turkish if the posting is Turkish, else English. Use [E-POSTA] and [TELEFON] placeholders; end with the signature placeholder [AD SOYAD]. Only the letter text."}}}
     """;
 
     private static readonly JsonSerializerOptions Raw = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -43,48 +51,55 @@ public record AgentReport(
     // Field name -> expected JSON kind + the shape shown to the model in error messages.
     private static readonly (string Field, Kind Kind, string Shape)[] Fields =
     [
-        ("fitSummary", Kind.Text, "a plain text string"),
         ("strengths", Kind.Array, """[{"claim":"...","cvEvidence":"..."}]"""),
         ("gaps", Kind.Array, """[{"skill":"...","learningTip":"..."}]"""),
-        ("companyBrief", Kind.Object, """{"text":"...","sources":["https://..."]}"""),
-        ("coverLetterDraft", Kind.Text, "a plain text string"),
         ("interviewQuestions", Kind.Array, """["question 1","question 2","question 3"] (3 to 5 strings)"""),
+        ("companyBrief", Kind.Object, """{"text":"...","sources":["https://..."]}"""),
+        ("fitSummary", Kind.Text, "a plain text string"),
     ];
 
-    // The model once leaked its own field names as XML tags into a string value ("...</fitSummary>\n<strengths>...").
-    private static readonly Regex LeakedTag = new(@"</?\s*(fitSummary|strengths|gaps|companyBrief|coverLetterDraft|interviewQuestions|claim|cvEvidence|skill|learningTip|sources)\s*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    // Seen live (claude-haiku-5-5, strict on): valid JSON, but a string runs on into other fields, e.g. `[AD SOYAD]","interviewQuestions":["...`
+    // or `</coverLetterDraft><interviewQuestions>`. Never auto-cut: reject and let the model rewrite.
+    private const string FieldNames = "fitSummary|strengths|gaps|companyBrief|coverLetterDraft|interviewQuestions|unverifiedClaims|claim|cvEvidence|skill|learningTip|sources";
+    private static readonly Regex Leak = new($$"""\"({{FieldNames}})\"\s*:|</?\s*({{FieldNames}})\s*>""", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    // Seen live with strict mode on (claude-haiku-5-5, 3 of 4 runs): the JSON is valid, but a string value runs on past its real text,
-    // e.g. "...[AD SOYAD]</coverLetterDraft> <interviewQuestions>[...]" - the model writes the next fields inline too. Those fields also
-    // exist as real properties, so everything from the first leaked field tag on is a duplicate and is cut.
-    private static readonly Regex LeadingTag = new(@"^\s*<\s*(fitSummary|strengths|gaps|companyBrief|coverLetterDraft|interviewQuestions|claim|cvEvidence|skill|learningTip|sources)\s*>\s*", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static void CleanStrings(JsonNode? node)
+    private static (string Path, string Match, string Name)? FindLeak(JsonNode? node, string path) => node switch
     {
-        switch (node)
-        {
-            case JsonObject o:
-                foreach (var key in o.Select(p => p.Key).ToList())
-                {
-                    if (o[key] is JsonValue v && v.GetValueKind() == JsonValueKind.String) o[key] = CleanString(v.GetValue<string>());
-                    else CleanStrings(o[key]);
-                }
-                break;
-            case JsonArray a:
-                for (var i = 0; i < a.Count; i++)
-                {
-                    if (a[i] is JsonValue v && v.GetValueKind() == JsonValueKind.String) a[i] = CleanString(v.GetValue<string>());
-                    else CleanStrings(a[i]);
-                }
-                break;
-        }
+        JsonObject o => o.Select(p => FindLeak(p.Value, path == "" ? p.Key : path + "." + p.Key)).FirstOrDefault(r => r is not null),
+        JsonArray a => a.Select((n, i) => FindLeak(n, $"{path}[{i}]")).FirstOrDefault(r => r is not null),
+        JsonValue v when v.GetValueKind() == JsonValueKind.String => LeakIn(v.GetValue<string>(), path),
+        _ => null,
+    };
+
+    // Prefers a leaked name that is NOT the field's own ("...</coverLetterDraft><interviewQuestions>" is about interviewQuestions).
+    private static (string Path, string Match, string Name)? LeakIn(string text, string path)
+    {
+        var own = path.Split('.', '[')[0];
+        var hits = Leak.Matches(text).Select(m => (m.Value, Name: m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)).ToList();
+        if (hits.Count == 0) return null;
+        var pick = hits.FirstOrDefault(h => !h.Name.Equals(own, StringComparison.OrdinalIgnoreCase));
+        if (pick.Value is null) pick = hits[0];
+        return (path, pick.Value, pick.Name);
     }
 
-    public static string CleanString(string s)
+    // Leaked field name -> (what it holds, where it belongs). Names the right target so the model can fix it in one retry.
+    private static readonly Dictionary<string, (string What, string Where)> Homes = new(StringComparer.OrdinalIgnoreCase)
     {
-        s = LeadingTag.Replace(s, "");
-        var leak = LeakedTag.Match(s);
-        return (leak.Success ? s[..leak.Index] : s).TrimEnd();
+        ["interviewQuestions"] = ("Mülakat sorularını", "save_report'un interviewQuestions dizisine"),
+        ["strengths"] = ("Güçlü yanları", "save_report'un strengths dizisine"),
+        ["gaps"] = ("Eksik becerileri", "save_report'un gaps dizisine"),
+        ["companyBrief"] = ("Şirket özetini", "save_report'un companyBrief nesnesine"),
+        ["fitSummary"] = ("Uyum özetini", "save_report'un fitSummary alanına"),
+        ["coverLetterDraft"] = ("Ön yazıyı", "save_cover_letter'ın coverLetterDraft alanına"),
+    };
+
+    private static string LeakMessage((string Path, string Match, string Name) leak, string tool)
+    {
+        var home = Homes.TryGetValue(leak.Name, out var h) ? $" {h.What} {h.Where} koy." : "";
+        var retry = $"Alanı yeniden yaz ve {tool} aracını tekrar çağır; alan adı, JSON ya da etiket yazma.";
+        return leak.Path.StartsWith("coverLetterDraft")
+            ? $"coverLetterDraft yalnızca ön yazı metnini içermeli, [AD SOYAD] ile bitmeli; içinde başka bir alan geçiyor ({leak.Match}).{home} {retry}"
+            : $"'{leak.Path}' yalnızca kendi içeriğini taşımalı; içinde başka bir alan geçiyor ({leak.Match}).{home} {retry}";
     }
 
     private static string Describe(JsonNode? n) => n switch
@@ -102,6 +117,8 @@ public record AgentReport(
         try { root = JsonNode.Parse(json) as JsonObject; }
         catch (JsonException e) { return (null, "save_report input is not valid JSON: " + e.Message.Split('|')[0].Trim()); }
         if (root is null) return (null, "save_report input must be a JSON object with the report fields.");
+        if (root.ContainsKey("coverLetterDraft"))
+            return (null, "save_report must not contain coverLetterDraft. Remove it, save the report, then put the letter in save_cover_letter's coverLetterDraft.");
 
         foreach (var (field, kind, shape) in Fields)
         {
@@ -115,8 +132,9 @@ public record AgentReport(
         if (brief["sources"] is { } src) Unwrap(brief, "sources", src, Kind.Array);
         if (brief["sources"] is not JsonArray) return (null, $"companyBrief.sources must be a JSON array of URL strings, not {Describe(brief["sources"])}. Expected: {Fields[3].Shape}");
 
-        CleanStrings(root);
+        if (FindLeak(root, "") is { } leak) return (null, LeakMessage(leak, "save_report"));
 
+        root["coverLetterDraft"] = ""; // filled by save_cover_letter
         AgentReport? r;
         try { r = root.Deserialize<AgentReport>(Json); }
         catch (JsonException e)
@@ -124,10 +142,25 @@ public record AgentReport(
             var field = Fields.FirstOrDefault(f => (e.Path ?? "").StartsWith("$." + f.Field));
             return (null, $"Field '{(e.Path ?? "$").TrimStart('$', '.')}' has the wrong type or shape." + (field.Field is null ? "" : $" Expected {field.Field}: {field.Shape}"));
         }
-        if (r is null || string.IsNullOrWhiteSpace(r.FitSummary) || string.IsNullOrWhiteSpace(r.CoverLetterDraft))
-            return (null, "fitSummary and coverLetterDraft must not be empty.");
+        if (r is null || string.IsNullOrWhiteSpace(r.FitSummary)) return (null, "fitSummary must not be empty.");
         if (r.InterviewQuestions.Count is < 3 or > 5) return (null, "interviewQuestions must contain 3 to 5 items.");
         return (r, null);
+    }
+
+    /// <summary>Parses save_cover_letter input: one non-empty string that holds only the letter.</summary>
+    public static (string? Letter, string? Error) ParseCoverLetter(string json)
+    {
+        JsonObject? root;
+        try { root = JsonNode.Parse(json) as JsonObject; }
+        catch (JsonException e) { return (null, "save_cover_letter input is not valid JSON: " + e.Message.Split('|')[0].Trim()); }
+        if (root is null) return (null, "save_cover_letter input must be a JSON object with coverLetterDraft.");
+        if (root.Any(p => p.Key != "coverLetterDraft"))
+            return (null, "save_cover_letter takes only coverLetterDraft (a plain text string). The report fields belong in save_report.");
+        if (root["coverLetterDraft"] is not JsonValue v || v.GetValueKind() != JsonValueKind.String)
+            return (null, $"coverLetterDraft must be a plain text string, not {Describe(root["coverLetterDraft"])}.");
+        if (FindLeak(root, "") is { } leak) return (null, LeakMessage(leak, "save_cover_letter"));
+        var letter = v.GetValue<string>();
+        return string.IsNullOrWhiteSpace(letter) ? (null, "coverLetterDraft must not be empty.") : (letter, null);
     }
 
     /// <summary>If an array/object field arrived as a string holding valid JSON of the right kind, replace it by the parsed value (once).</summary>

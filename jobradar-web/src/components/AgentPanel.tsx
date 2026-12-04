@@ -97,13 +97,15 @@ export default function AgentPanel({ jobId }: { jobId: number }) {
                     </>}
               </div>
 
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="font-semibold">{T.letter}</h4>
-                  <button onClick={() => copy(r.coverLetterDraft)} className="t rounded-sm border border-line px-2 py-0.5 text-xs hover:border-dim">{copied ? T.copied : T.copy}</button>
+              {r.coverLetterDraft && (
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-semibold">{T.letter}</h4>
+                    <button onClick={() => copy(r.coverLetterDraft)} className="t rounded-sm border border-line px-2 py-0.5 text-xs hover:border-dim">{copied ? T.copied : T.copy}</button>
+                  </div>
+                  <p className="mt-1 max-w-[72ch] whitespace-pre-wrap">{r.coverLetterDraft}</p>
                 </div>
-                <p className="mt-1 max-w-[72ch] whitespace-pre-wrap">{r.coverLetterDraft}</p>
-              </div>
+              )}
 
               <div>
                 <h4 className="font-semibold">{T.questions}</h4>

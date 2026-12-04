@@ -36,13 +36,15 @@ public class FakeAgentModel(params AgentStepResult[] steps) : IAgentModel, IAgen
     }
 }
 
-public class FakeSearcher(Func<string, WebSearchResult>? reply = null) : IWebSearcher
+public class FakeSearcher(Func<string, int, WebSearchResult>? reply = null) : IWebSearcher
 {
     public List<string> Queries { get; } = [];
-    public Task<WebSearchResult> SearchAsync(string query, CancellationToken ct)
+    public List<int> MaxSearches { get; } = [];
+    public Task<WebSearchResult> SearchAsync(string query, int maxSearches, CancellationToken ct)
     {
         Queries.Add(query);
-        return Task.FromResult((reply ?? (_ => new WebSearchResult("Acme builds logistics software.", [new WebSource("https://acme.example/about", "About Acme")], 1, 500, 100)))(query));
+        MaxSearches.Add(maxSearches);
+        return Task.FromResult((reply ?? ((_, _) => new WebSearchResult("Acme builds logistics software.", [new WebSource("https://acme.example/about", "About Acme")], 1, 500, 100)))(query, maxSearches));
     }
 }
 
@@ -101,6 +103,17 @@ public sealed class AgentTests : IDisposable
         interviewQuestions = Enumerable.Range(1, questions).Select(i => $"Soru {i}").ToArray(),
     };
 
+    private static Dictionary<string, JsonElement> Fields(object full) => JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(full))!;
+
+    /// <summary>save_report input: the full test report without the cover letter.</summary>
+    private static Dictionary<string, JsonElement> Main(object full) { var f = Fields(full); f.Remove("coverLetterDraft"); return f; }
+
+    /// <summary>save_cover_letter input taken from the full test report.</summary>
+    private static object Letter(object full) => new { coverLetterDraft = Fields(full)["coverLetterDraft"].GetString() };
+
+    /// <summary>One model turn that saves the report and then the letter (the order the tools are executed in).</summary>
+    private static AgentStepResult SaveStep(object full) => Step(Call("save_report", Main(full)), Call("save_cover_letter", Letter(full)));
+
     private async Task<(AgentRun Run, List<AgentStep> Steps)> Execute(FakeAgentModel model, FakeSearcher? searcher = null, Action<AgentOptions>? tweak = null, string? description = "Junior .NET developer. Kubernetes is a plus.")
     {
         var (jobId, runId) = Seed(description);
@@ -117,7 +130,7 @@ public sealed class AgentTests : IDisposable
         var (jobId, runId) = Seed();
         var model = new FakeAgentModel(
             Step(Call("get_job_detail", new { jobId })), Step(Call("read_cv")),
-            Step(Call("search_company", new { query = "Acme Istanbul software company" })), Step(Call("save_report", Report())));
+            Step(Call("search_company", new { query = "Acme Istanbul software company" })), SaveStep(Report()));
         var run = await Runner(model).RunAsync(runId, CancellationToken.None, "system");
 
         Assert.Equal(AgentRunStatus.Completed, run.Status);
@@ -126,7 +139,7 @@ public sealed class AgentTests : IDisposable
         Assert.Equal(4500, run.InputTokens); // 4 x 1000 + 500 from the search
         Assert.Equal(0.0109m, run.EstimatedCostUsd, 6); // tokens 0.0008 + search tokens 0.0001 + 1 search $0.01
         using var db = new JobRadarDbContext(_opts);
-        Assert.Equal(["get_job_detail", "read_cv", "search_company", "save_report"], db.AgentSteps.Where(s => s.RunId == runId).OrderBy(s => s.Id).Select(s => s.ToolName).ToList());
+        Assert.Equal(["get_job_detail", "read_cv", "search_company", "save_report", "save_cover_letter"], db.AgentSteps.Where(s => s.RunId == runId).OrderBy(s => s.Id).Select(s => s.ToolName).ToList());
         var report = Parsed(run);
         Assert.Equal(["https://acme.example/about"], report.CompanyBrief.Sources);
         Assert.Equal("Acme builds logistics software.", report.CompanyBrief.Text);
@@ -174,7 +187,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Tool_error_is_returned_to_the_model_and_the_run_survives()
     {
-        var model = new FakeAgentModel(Step(Call("read_cv")), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Step(Call("read_cv")), SaveStep(Report()));
         var (run, steps) = await Execute(model, tweak: o => o.CvPath = "C:/does/not/exist/cv.md");
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         Assert.True(steps[0].IsError);
@@ -185,7 +198,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Unknown_tool_name_is_rejected_and_the_loop_continues()
     {
-        var model = new FakeAgentModel(Step(Call("send_email", new { to = "x@y.z" })), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Step(Call("send_email", new { to = "x@y.z" })), SaveStep(Report()));
         var (run, steps) = await Execute(model);
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         Assert.True(steps[0].IsError);
@@ -201,7 +214,7 @@ public sealed class AgentTests : IDisposable
         var model = new FakeAgentModel(
             Step(Call("get_job_detail", new { jobId })),
             Step(Call("send_email", new { to = "boss@corp.example" })), // the model "obeys" the injection
-            Step(Call("save_report", Report())));
+            SaveStep(Report()));
         var run = await Runner(model).RunAsync(runId, CancellationToken.None, "system");
 
         var block = model.Received[1][0].Content;
@@ -216,7 +229,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Job_detail_of_another_job_is_refused()
     {
-        var model = new FakeAgentModel(Step(Call("get_job_detail", new { jobId = 99999 })), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Step(Call("get_job_detail", new { jobId = 99999 })), SaveStep(Report()));
         var (_, steps) = await Execute(model);
         Assert.True(steps[0].IsError);
     }
@@ -224,7 +237,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Skill_missing_from_the_cv_is_flagged_as_unverified()
     {
-        var model = new FakeAgentModel(Step(Call("save_report", Report(letter: "Kubernetes ve Docker deneyimim var; ayrıca React biliyorum."))));
+        var model = new FakeAgentModel(SaveStep(Report(letter: "Kubernetes ve Docker deneyimim var; ayrıca React biliyorum.")));
         var (run, _) = await Execute(model);
         var claims = Parsed(run).UnverifiedClaims!;
         Assert.Contains(claims, c => c.Term == "Kubernetes" && c.Where == "coverLetterDraft" && c.InJobPosting); // posting mentions it
@@ -250,7 +263,7 @@ public sealed class AgentTests : IDisposable
     public async Task Search_query_must_not_contain_the_candidate_name(string query, bool allowed)
     {
         var searcher = new FakeSearcher();
-        var model = new FakeAgentModel(Step(Call("search_company", new { query })), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Step(Call("search_company", new { query })), SaveStep(Report()));
         var (run, steps) = await Execute(model, searcher);
         Assert.Equal(allowed, searcher.Queries.Count == 1);
         Assert.Equal(!allowed, steps[0].IsError);
@@ -262,7 +275,7 @@ public sealed class AgentTests : IDisposable
     public async Task Candidate_name_secret_overrides_the_cv_heading()
     {
         var searcher = new FakeSearcher();
-        var model = new FakeAgentModel(Step(Call("search_company", new { query = "Acme Kaya" })), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Step(Call("search_company", new { query = "Acme Kaya" })), SaveStep(Report()));
         var (_, steps) = await Execute(model, searcher, o => { o.CandidateName = "Taha Kaya"; });
         Assert.True(steps[0].IsError);
         Assert.Empty(searcher.Queries);
@@ -272,7 +285,7 @@ public sealed class AgentTests : IDisposable
     public async Task Brief_without_sources_becomes_kaynak_bulunamadi_and_invented_urls_are_dropped()
     {
         // no search at all, but the model invents a brief and a URL
-        var model = new FakeAgentModel(Step(Call("save_report", Report(brief: "Acme is a famous unicorn.", sources: ["https://made.up/acme"]))));
+        var model = new FakeAgentModel(SaveStep(Report(brief: "Acme is a famous unicorn.", sources: ["https://made.up/acme"])));
         var (run, _) = await Execute(model);
         var brief = Parsed(run).CompanyBrief;
         Assert.Equal("Kaynak bulunamadı.", brief.Text);
@@ -284,7 +297,7 @@ public sealed class AgentTests : IDisposable
     {
         var model = new FakeAgentModel(
             Step(Call("search_company", new { query = "Acme software" })),
-            Step(Call("save_report", Report(sources: ["https://acme.example/about", "https://made.up/x"]))));
+            SaveStep(Report(sources: ["https://acme.example/about", "https://made.up/x"])));
         var (run, _) = await Execute(model);
         Assert.Equal(["https://acme.example/about"], Parsed(run).CompanyBrief.Sources);
     }
@@ -292,7 +305,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Invalid_report_is_an_error_for_the_model_and_it_can_retry()
     {
-        var model = new FakeAgentModel(Step(Call("save_report", Report(questions: 2))), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(SaveStep(Report(questions: 2)), SaveStep(Report()));
         var (run, steps) = await Execute(model);
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         Assert.True(steps[0].IsError);
@@ -314,7 +327,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Max_tokens_is_retried_once_with_a_higher_limit_and_can_succeed()
     {
-        var model = new FakeAgentModel(Truncated(), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Truncated(), SaveStep(Report()));
         var (run, steps) = await Execute(model);
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         Assert.Equal([32000], model.RetryLimits); // 2 x the 16000 default
@@ -339,7 +352,7 @@ public sealed class AgentTests : IDisposable
 
     private static Dictionary<string, object?> ReportMap(Action<Dictionary<string, object?>>? tweak = null)
     {
-        var map = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(Report()))!;
+        var map = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(Main(Report())))!;
         tweak?.Invoke(map);
         return map;
     }
@@ -353,7 +366,7 @@ public sealed class AgentTests : IDisposable
             m["companyBrief"] = "{\"text\":\"Acme builds logistics software.\",\"sources\":[]}";     // stringified object
             m["interviewQuestions"] = "[\"a\",\"b\",\"c\"]";
         });
-        var model = new FakeAgentModel(Step(Call("save_report", args)));
+        var model = new FakeAgentModel(Step(Call("save_report", args), Call("save_cover_letter", Letter(Report()))));
         var (run, _) = await Execute(model);
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         Assert.Single(Parsed(run).Strengths);
@@ -363,7 +376,7 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Invalid_json_string_gets_an_error_naming_the_field_and_expected_shape()
     {
-        var model = new FakeAgentModel(Step(Call("save_report", ReportMap(m => m["strengths"] = "not json ["))), Step(Call("save_report", Report())));
+        var model = new FakeAgentModel(Step(Call("save_report", ReportMap(m => m["strengths"] = "not json ["))), SaveStep(Report()));
         var (run, _) = await Execute(model);
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         var msg = model.Received[1][0].Content;
@@ -382,30 +395,158 @@ public sealed class AgentTests : IDisposable
         Assert.Contains(expected, error);
     }
 
-    [Fact]
-    public void A_string_that_runs_on_into_other_fields_is_cut_at_the_first_leaked_field_tag()
-    {
-        // seen live: the letter ends, then the model writes the closing tag and the next field inline
-        var live = "Merhaba, ben JobRadar projesini yaptım.\nSaygılarımla,\n[AD SOYAD]</coverLetterDraft>\n<interviewQuestions>[\"JobRadar nedir?\"]";
-        var (ok, error) = AgentReport.Parse(JsonSerializer.Serialize(ReportMap(m => m["coverLetterDraft"] = live)));
-        Assert.Null(error);
-        Assert.Equal("Merhaba, ben JobRadar projesini yaptım.\nSaygılarımla,\n[AD SOYAD]", ok!.CoverLetterDraft);
-        Assert.Equal(3, ok.InterviewQuestions.Count); // the real property is untouched
+    private static (string? Letter, string? Error) ParseLetter(string text) => AgentReport.ParseCoverLetter(JsonSerializer.Serialize(new { coverLetterDraft = text }));
 
-        // a leading opening tag is removed, the text after it is kept
-        Assert.Equal("Metin", AgentReport.CleanString("<fitSummary>Metin</fitSummary>"));
-        // plain text, including angle brackets that are not our field tags, is unchanged
-        Assert.Equal("a < b and <b>bold</b>", AgentReport.CleanString("a < b and <b>bold</b>"));
-        // nothing left of a field that only held leaked markup -> the report is rejected as empty
-        var (bad, err2) = AgentReport.Parse(JsonSerializer.Serialize(ReportMap(m => m["fitSummary"] = "</fitSummary><strengths>x")));
-        Assert.Null(bad);
-        Assert.Contains("must not be empty", err2);
+    [Theory]
+    [InlineData("Merhaba.\n[AD SOYAD]\",\"interviewQuestions\":[\"...", "interviewQuestions", "save_report'un interviewQuestions dizisine")] // live run #4
+    [InlineData("Merhaba.\n[AD SOYAD]</coverLetterDraft>\n<interviewQuestions>[]</interviewQuestions>", "interviewQuestions", "save_report'un interviewQuestions dizisine")] // live run #5
+    [InlineData("Merhaba.\n[AD SOYAD]\n\"fitSummary\": \"x\"", "fitSummary", "save_report'un fitSummary alanına")]
+    public void A_cover_letter_that_leaks_another_field_is_rejected_with_a_directive_message(string letter, string leaked, string where)
+    {
+        var (ok, error) = ParseLetter(letter);
+        Assert.Null(ok);
+        Assert.Contains("coverLetterDraft yalnızca ön yazı metnini içermeli", error);
+        Assert.Contains("[AD SOYAD] ile bitmeli", error);
+        Assert.Contains(leaked, error);
+        Assert.Contains(where, error);
+        Assert.Contains("save_cover_letter", error);
+    }
+
+    [Theory]
+    [InlineData("fitSummary", "Uygun.\", \"strengths\": [", "strengths", "save_report'un strengths dizisine")]
+    [InlineData("fitSummary", "Uygun.</fitSummary><coverLetterDraft>Merhaba", "coverLetterDraft", "save_cover_letter'ın coverLetterDraft alanına")]
+    public void A_report_field_that_leaks_another_field_names_the_field_and_the_right_target(string field, string value, string leaked, string where)
+    {
+        var (report, error) = AgentReport.Parse(JsonSerializer.Serialize(ReportMap(m => m[field] = value)));
+        Assert.Null(report);
+        Assert.Contains($"'{field}'", error);
+        Assert.Contains(leaked, error);
+        Assert.Contains(where, error);
+        Assert.Contains("save_report", error);
+    }
+
+    [Fact]
+    public void A_leak_inside_a_nested_item_names_its_path()
+    {
+        var (report, error) = AgentReport.Parse(JsonSerializer.Serialize(ReportMap(m => m["interviewQuestions"] = new[] { "a", "b\", \"gaps\": [", "c" })));
+        Assert.Null(report);
+        Assert.Contains("interviewQuestions[1]", error);
+    }
+
+    [Fact]
+    public void Ordinary_quotes_and_colons_are_not_a_leak()
+    {
+        var text = "Modelimde recall: 0,92 elde ettim; \"skill\" kelimesi ve yapay zeka çıktılarını eleştirel değerlendirme: a < b.";
+        var (report, error) = AgentReport.Parse(JsonSerializer.Serialize(ReportMap(m => m["fitSummary"] = text)));
+        Assert.Null(error);
+        Assert.Equal(text, report!.FitSummary);
+        Assert.Equal("", report.CoverLetterDraft); // filled by save_cover_letter
+        var (letter, err2) = ParseLetter(text);
+        Assert.Null(err2);
+        Assert.Equal(text, letter);
+    }
+
+    [Fact]
+    public void The_cover_letter_does_not_belong_in_save_report_and_vice_versa()
+    {
+        var (r, e1) = AgentReport.Parse(JsonSerializer.Serialize(Report())); // still has coverLetterDraft
+        Assert.Null(r);
+        Assert.Contains("save_cover_letter", e1);
+        var (l, e2) = AgentReport.ParseCoverLetter("""{"coverLetterDraft":"x","fitSummary":"y"}""");
+        Assert.Null(l);
+        Assert.Contains("save_report", e2);
+    }
+
+    [Fact]
+    public async Task Cover_letter_before_the_report_is_an_error_and_the_run_still_completes_in_the_right_order()
+    {
+        var model = new FakeAgentModel(Step(Call("save_cover_letter", Letter(Report()))), Step(Call("save_report", Main(Report()))), Step(Call("save_cover_letter", Letter(Report()))));
+        var (run, steps) = await Execute(model);
+        Assert.Equal(AgentRunStatus.Completed, run.Status);
+        Assert.True(steps[0].IsError);
+        Assert.Contains("save_report", model.Received[1][0].Content);
+        Assert.Equal(["save_cover_letter", "save_report", "save_cover_letter"], steps.Select(s => s.ToolName));
+    }
+
+    [Fact]
+    public async Task Saving_only_the_report_does_not_complete_the_run()
+    {
+        var model = new FakeAgentModel(Step(Call("save_report", Main(Report()))), Done());
+        var (run, _) = await Execute(model);
+        Assert.Equal(AgentRunStatus.Failed, run.Status); // nudged for the letter, model ends -> report is kept (see next tests)
+        Assert.Contains("save_cover_letter", model.Notes[2]);
+    }
+
+    [Fact]
+    public async Task Both_saved_completes_and_the_combined_report_has_the_old_shape()
+    {
+        var model = new FakeAgentModel(SaveStep(Report(letter: "Merhaba, Kubernetes biliyorum.")));
+        var (run, _) = await Execute(model);
+        Assert.Equal(AgentRunStatus.Completed, run.Status);
+        Assert.Null(run.Error);
+        using var doc = JsonDocument.Parse(run.ReportJson!);
+        Assert.Equal(new[] { "fitSummary", "strengths", "gaps", "companyBrief", "coverLetterDraft", "interviewQuestions", "unverifiedClaims" }.Order(), doc.RootElement.EnumerateObject().Select(p => p.Name).Order());
+        var report = Parsed(run);
+        Assert.Equal("Merhaba, Kubernetes biliyorum.", report.CoverLetterDraft);
+        Assert.Equal("İyi uyum.", report.FitSummary);
+        Assert.Equal(3, report.InterviewQuestions.Count);
+        Assert.Contains(report.UnverifiedClaims!, c => c.Term == "Kubernetes" && c.Where == "coverLetterDraft"); // checked on the final letter
+    }
+
+    [Fact]
+    public async Task Three_invalid_cover_letters_fail_the_run_but_keep_the_analysis_report()
+    {
+        var leaky = new { coverLetterDraft = "Merhaba.\n[AD SOYAD]</coverLetterDraft>\n<interviewQuestions>[]</interviewQuestions>" };
+        var model = new FakeAgentModel(Step(Call("save_report", Main(Report()))), Step(Call("save_cover_letter", leaky)));
+        var (run, steps) = await Execute(model);
+        Assert.Equal(AgentRunStatus.Failed, run.Status);
+        Assert.Equal("Ön yazı oluşturulamadı; analiz raporu kaydedildi.", run.Error);
+        Assert.Equal(1 + 3, model.StepCalls); // save_report, then 3 bad letters, no 4th
+        Assert.Equal(3, steps.Count(s => s.ToolName == "save_cover_letter" && s.IsError));
+        Assert.NotNull(run.ReportJson);
+        var report = Parsed(run);
+        Assert.Equal("", report.CoverLetterDraft);
+        Assert.Equal("İyi uyum.", report.FitSummary);
+        Assert.Equal(3, report.InterviewQuestions.Count);
+        Assert.Single(report.Strengths);
+    }
+
+    [Fact]
+    public async Task Step_limit_after_save_report_keeps_the_analysis_report()
+    {
+        var model = new FakeAgentModel(Step(Call("save_report", Main(Report()))), Step(Call("read_cv")));
+        var (run, _) = await Execute(model, tweak: o => o.MaxSteps = 3);
+        Assert.Equal(AgentRunStatus.Failed, run.Status);
+        Assert.Equal("Ön yazı oluşturulamadı; analiz raporu kaydedildi.", run.Error);
+        Assert.Equal("", Parsed(run).CoverLetterDraft);
+    }
+
+    [Fact]
+    public async Task Each_save_tool_has_its_own_invalid_limit()
+    {
+        // 2 bad reports, then a good one, then 2 bad letters, then a good one: neither counter reaches 3
+        var badReport = Call("save_report", ReportMap(m => m["strengths"] = "nope"));
+        var badLetter = Call("save_cover_letter", new { coverLetterDraft = "x\",\"gaps\":[" });
+        var model = new FakeAgentModel(Step(badReport), Step(badReport), Step(Call("save_report", Main(Report()))), Step(badLetter), Step(badLetter), Step(Call("save_cover_letter", Letter(Report()))));
+        var (run, _) = await Execute(model, tweak: o => o.MaxSteps = 10);
+        Assert.Equal(AgentRunStatus.Completed, run.Status);
+        Assert.Equal(6, run.StepCount);
+    }
+
+    [Fact]
+    public async Task Three_invalid_reports_without_a_saved_report_leave_no_report()
+    {
+        var model = new FakeAgentModel(Step(Call("save_report", ReportMap(m => m["strengths"] = "nope"))));
+        var (run, _) = await Execute(model);
+        Assert.Equal(AgentRunStatus.Failed, run.Status);
+        Assert.Contains("Rapor şeması 3 kez geçersiz", run.Error);
+        Assert.Null(run.ReportJson);
     }
 
     [Fact]
     public async Task Three_invalid_reports_stop_the_run_and_keep_the_last_draft_in_the_trace()
     {
-        var bad = ReportMap(m => { m["strengths"] = "nope"; m["coverLetterDraft"] = new string('x', 5000); });
+        var bad = ReportMap(m => { m["strengths"] = "nope"; m["fitSummary"] = new string('x', 5000); });
         var model = new FakeAgentModel(Step(Call("save_report", bad)));
         var (run, steps) = await Execute(model);
         Assert.Equal(AgentRunStatus.Failed, run.Status);
@@ -444,7 +585,116 @@ public sealed class AgentTests : IDisposable
             else if (e.ValueKind == JsonValueKind.Array) foreach (var x in e.EnumerateArray()) Check(x);
         }
         Check(JsonDocument.Parse(tool.InputSchemaJson).RootElement);
-        Assert.DoesNotContain(AgentRunner.Tools.Where(t => t.Name != "save_report"), t => t.Strict);
+        Assert.DoesNotContain(AgentRunner.Tools.Where(t => t.Name is not ("save_report" or "save_cover_letter")), t => t.Strict);
+
+        // save_report: short fields first, long strings last, no cover letter; save_cover_letter: one string field
+        using var main = JsonDocument.Parse(AgentReport.Schema);
+        Assert.Equal(["strengths", "gaps", "interviewQuestions", "companyBrief", "fitSummary"], main.RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["strengths", "gaps", "interviewQuestions", "companyBrief", "fitSummary"], main.RootElement.GetProperty("required").EnumerateArray().Select(x => x.GetString()));
+        var letterTool = AgentRunner.Tools.Single(t => t.Name == "save_cover_letter");
+        Assert.True(letterTool.Strict);
+        Assert.Contains("\"strict\":true",JsonSerializer.Serialize(AnthropicAgentModel.BuildTool(letterTool)));
+        using var letter = JsonDocument.Parse(letterTool.InputSchemaJson);
+        Assert.Equal(["coverLetterDraft"], letter.RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Check(letter.RootElement);
+    }
+
+    [Fact]
+    public void Defaults_allow_ten_steps_and_the_prompt_names_both_save_tools_in_order()
+    {
+        Assert.Equal(10, new AgentOptions().MaxSteps);
+        var prompt = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "prompts", new AgentOptions().PromptFile));
+        Assert.True(prompt.IndexOf("`save_report`", StringComparison.Ordinal) < prompt.IndexOf("`save_cover_letter`", StringComparison.Ordinal));
+        Assert.Contains("save_cover_letter(coverLetterDraft)", prompt);
+    }
+
+    private const string SearchMessageJson = """
+    {"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","stop_reason":"end_turn","stop_sequence":null,
+     "usage":{"input_tokens":500,"output_tokens":100,"server_tool_use":{"web_search_requests":1}},
+     "content":[
+      {"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"acme"}},
+      {"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result","url":"https://acme.example/about","title":"About Acme","encrypted_content":"abc","page_age":"2025"}]},
+      {"type":"text","text":"Acme builds software."},
+      {"type":"server_tool_use","id":"srvtoolu_2","name":"web_search","input":{"query":"acme careers"}},
+      {"type":"web_search_tool_result","tool_use_id":"srvtoolu_2","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}]}
+    """;
+
+    private static Anthropic.Models.Messages.Message Msg(string json) => JsonSerializer.Deserialize<Anthropic.Models.Messages.Message>(json)!;
+
+    [Fact]
+    public void Results_that_arrived_are_kept_when_a_later_search_hits_max_uses()
+    {
+        var r = AnthropicWebSearcher.ToResult(Msg(SearchMessageJson));
+        Assert.Null(r.Error);
+        Assert.Equal(["https://acme.example/about"], r.Sources.Select(s => s.Url));
+        Assert.Equal("Acme builds software.", r.Text);
+        Assert.Equal(1, r.Requests); // from usage.server_tool_use.web_search_requests
+        Assert.Equal((500, 100), (r.InputTokens, r.OutputTokens));
+    }
+
+    [Fact]
+    public void Max_uses_exceeded_is_an_error_only_when_there_are_no_results_at_all()
+    {
+        var onlyError = SearchMessageJson.Replace("""[{"type":"web_search_result","url":"https://acme.example/about","title":"About Acme","encrypted_content":"abc","page_age":"2025"}]""",
+            """{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}""");
+        var r = AnthropicWebSearcher.ToResult(Msg(onlyError));
+        Assert.Equal("max_uses_exceeded", r.Error);
+        Assert.Empty(r.Sources);
+    }
+
+    [Fact]
+    public async Task Search_count_and_cost_come_from_the_api_requests_not_from_the_number_of_calls()
+    {
+        var searcher = new FakeSearcher((_, _) => new WebSearchResult("Acme.", [new WebSource("https://acme.example/about", "About")], 2, 500, 100)); // one call, two searches
+        var model = new FakeAgentModel(Step(Call("search_company", new { query = "Acme" })), SaveStep(Report()));
+        var (run, _) = await Execute(model, searcher);
+        Assert.Equal(2, run.WebSearchCount);
+        Assert.Equal(0.0205m, run.EstimatedCostUsd, 6); // 2 steps 0.0004 + search tokens 0.0001 + 2 x $0.01
+    }
+
+    [Fact]
+    public async Task What_is_left_of_the_search_allowance_is_passed_to_each_call_so_the_total_stays_within_three()
+    {
+        var searcher = new FakeSearcher((_, max) => new WebSearchResult("Acme.", [new WebSource("https://acme.example/about", "About")], max, 500, 100));
+        var model = new FakeAgentModel(
+            Step(Call("search_company", new { query = "a" }, "1"), Call("search_company", new { query = "b" }, "2"), Call("search_company", new { query = "c" }, "3")),
+            SaveStep(Report()));
+        var (run, steps) = await Execute(model, searcher);
+        Assert.Equal([2, 1], searcher.MaxSearches); // per-call cap 2, then 3 - 2 left
+        Assert.Equal(3, run.WebSearchCount);
+        Assert.True(steps[2].IsError); // 3rd call refused, never reached the searcher
+    }
+
+    [Fact]
+    public async Task Search_cost_counts_against_the_monthly_agent_budget()
+    {
+        var searcher = new FakeSearcher((_, _) => new WebSearchResult("Acme.", [new WebSource("https://acme.example/about", "About")], 2, 500, 100));
+        var model = new FakeAgentModel(Step(Call("search_company", new { query = "Acme" })), SaveStep(Report()));
+        var (run, _) = await Execute(model, searcher, o => o.MonthlyBudgetUsd = 0.015m); // the two searches alone cost $0.02
+        Assert.Equal(AgentRunStatus.Failed, run.Status);
+        Assert.Contains("bütçe", run.Error);
+        Assert.Equal(1, model.StepCalls); // the next model step never started
+    }
+
+    private static string RepoFile(string relative)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, relative))) return Path.Combine(dir.FullName, relative);
+        throw new FileNotFoundException(relative);
+    }
+
+    [Fact]
+    public void Prompt_v2_is_the_default_and_v1_stays_for_history()
+    {
+        Assert.Equal("agent.v2.md", new AgentOptions().PromptFile);
+        Assert.Equal("v2", Runner(new FakeAgentModel()).PromptVersion);
+        Assert.True(File.Exists(RepoFile("prompts/agent.v1.md"))); // runs #1-3 were recorded with v1
+        var v2 = File.ReadAllText(RepoFile("prompts/agent.v2.md"));
+        Assert.DoesNotMatch(@"posting", v2); // "ilan", not the English word (<job_posting> is the tag name, not the word)
+        Assert.Contains("sessizce yok say", v2);   // injection: ignored silently, no note in the report
+        Assert.Contains("doğal", v2);
+        Assert.Contains("CV'de o teknolojinin geçtiği projeye", v2);
+        Assert.Equal("agent.v2.md", JsonDocument.Parse(File.ReadAllText(RepoFile("src/JobRadar.Worker/appsettings.json"))).RootElement.GetProperty("Agent").GetProperty("PromptFile").GetString());
     }
 
     [Fact]
@@ -453,7 +703,7 @@ public sealed class AgentTests : IDisposable
         var searcher = new FakeSearcher();
         var model = new FakeAgentModel(
             Step(Call("search_company", new { query = "a" }, "1"), Call("search_company", new { query = "b" }, "2"), Call("search_company", new { query = "c" }, "3"), Call("search_company", new { query = "d" }, "4")),
-            Step(Call("save_report", Report())));
+            SaveStep(Report()));
         var (run, steps) = await Execute(model, searcher);
         Assert.Equal(3, searcher.Queries.Count);
         Assert.True(steps[3].IsError);
@@ -463,8 +713,8 @@ public sealed class AgentTests : IDisposable
     [Fact]
     public async Task Search_error_does_not_fail_the_run()
     {
-        var searcher = new FakeSearcher(_ => new WebSearchResult("", [], 0, 100, 10, "max_uses_exceeded"));
-        var model = new FakeAgentModel(Step(Call("search_company", new { query = "Acme" })), Step(Call("save_report", Report())));
+        var searcher = new FakeSearcher((_, _) => new WebSearchResult("", [], 0, 100, 10, "max_uses_exceeded"));
+        var model = new FakeAgentModel(Step(Call("search_company", new { query = "Acme" })), SaveStep(Report()));
         var (run, steps) = await Execute(model, searcher);
         Assert.Equal(AgentRunStatus.Completed, run.Status);
         Assert.True(steps[0].IsError);

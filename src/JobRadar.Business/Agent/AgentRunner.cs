@@ -25,7 +25,8 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
         new("read_cv", "Read the candidate's CV (markdown). No arguments.", """{"type":"object","properties":{}}"""),
         new("search_company", "Web search about the hiring company. The query must contain ONLY company/posting information: never the candidate's name or anything from the CV. Max 3 uses.",
             """{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"""),
-        new("save_report", "Save the final structured report. This ends the run; call it exactly once when ready.", AgentReport.Schema, Strict: true),
+        new("save_report", "Save the analysis report: strengths, gaps, interviewQuestions, companyBrief, fitSummary. NO cover letter here. Call it once, before save_cover_letter. It does not end the run.", AgentReport.Schema, Strict: true),
+        new("save_cover_letter", "Save the cover letter draft (the single field coverLetterDraft, letter text only). Only after save_report succeeded. This ends the run.", AgentReport.CoverLetterSchema, Strict: true),
     ];
 
     [GeneratedRegex(@"<\s*/?\s*(job_posting|web_results|candidate_cv)[^>]*>", RegexOptions.IgnoreCase)]
@@ -75,8 +76,8 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
     // Per-run state; RunAsync resets it (the runner is scoped and the worker may reuse it).
     private string? _cv;
     private bool _cvLoaded;
-    private int _searches;
-    private int _invalidReports;
+    private readonly Dictionary<string, int> _invalid = []; // failed attempts per save tool: each tool has its own limit
+    private AgentReport? _report;                            // saved by save_report, completed by save_cover_letter
     private readonly List<WebSource> _sources = [];
 
     private string? LoadCv()
@@ -98,7 +99,8 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
 
     public async Task<AgentRun> RunAsync(int runId, CancellationToken ct, string? systemTemplate = null)
     {
-        (_cv, _cvLoaded, _searches, _invalidReports) = (null, false, 0, 0);
+        (_cv, _cvLoaded, _report) = (null, false, null);
+        _invalid.Clear();
         _sources.Clear();
         var run = await db.AgentRuns.FirstAsync(r => r.Id == runId, ct);
         var job = await db.JobPostings.FirstOrDefaultAsync(j => j.Id == run.JobId, ct);
@@ -134,7 +136,7 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
     private async Task<AgentRun> LoopAsync(AgentRun run, JobPosting job, string system, CancellationToken ct)
     {
         var session = model.Start(system,
-            $"Prepare the application report for job #{job.Id}. Start with get_job_detail, then read_cv, then search_company, then save_report.",
+            $"Prepare the application report for job #{job.Id}. Start with get_job_detail, then read_cv, then search_company, then save_report, then save_cover_letter.",
             Tools, O.MaxOutputTokens);
         IReadOnlyList<ToolResult> results = [];
         string? note = null;
@@ -176,7 +178,7 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
             {
                 if (nudged) return await FailAsync(run, "Model rapor kaydetmeden bitirdi.", ct);
                 nudged = true;
-                note = "You have not saved a report. Call save_report now with the final report.";
+                note = _report is null ? "You have not saved a report. Call save_report now, then save_cover_letter." : "The report is saved but the cover letter is not. Call save_cover_letter now.";
                 results = [];
                 continue;
             }
@@ -190,7 +192,7 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
                 {
                     RunId = run.Id, Index = step, ToolName = Trim(call.Name, 50),
                     // The full invalid draft is kept (up to 20K chars) so it can be inspected; other calls are short.
-                    ArgsJson = Trim(call.ArgsJson, call.Name == "save_report" && isError ? 20000 : 2000),
+                    ArgsJson = Trim(call.ArgsJson, call.Name is "save_report" or "save_cover_letter" && isError ? 20000 : 2000),
                     ResultSummary = Trim(Regex.Replace(content, @"\s+", " "), 500), IsError = isError,
                     InputTokens = first ? r.InputTokens : 0, OutputTokens = first ? r.OutputTokens : 0, CreatedAt = DateTime.UtcNow,
                 });
@@ -206,8 +208,11 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
                 }
             }
             await db.SaveChangesAsync(ct);
-            if (_invalidReports >= O.MaxInvalidReports)
-                return await FailAsync(run, $"Rapor şeması {_invalidReports} kez geçersiz; son taslak iz kaydında (adım {step}).", ct);
+            foreach (var (tool, n) in _invalid)
+                if (n >= O.MaxInvalidReports)
+                    return await FailAsync(run, tool == "save_report"
+                        ? $"Rapor şeması {n} kez geçersiz; son taslak iz kaydında (adım {step})."
+                        : $"Ön yazı şeması {n} kez geçersiz; son taslak iz kaydında (adım {step}).", ct);
             results = outList;
         }
     }
@@ -248,8 +253,11 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
                 case "save_report":
                     return SaveReport(call.ArgsJson, jobText);
 
+                case "save_cover_letter":
+                    return SaveCoverLetter(call.ArgsJson, jobText);
+
                 default:
-                    return ($"Unknown tool '{Trim(call.Name, 40)}'. Available: get_job_detail, read_cv, search_company, save_report.", true, null);
+                    return ($"Unknown tool '{Trim(call.Name, 40)}'. Available: get_job_detail, read_cv, search_company, save_report, save_cover_letter.", true, null);
             }
         }
         catch (OperationCanceledException) { throw; }
@@ -281,15 +289,16 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
     {
         var query = root.TryGetProperty("query", out var q) && q.ValueKind == JsonValueKind.String ? q.GetString()!.Trim() : "";
         if (query.Length == 0) return ("query is required.", true, null);
-        if (_searches >= O.MaxWebSearches) return ($"Search limit reached ({O.MaxWebSearches}). Use what you have; do not invent company facts.", true, null);
+        // The allowance is counted in real searches (usage.server_tool_use.web_search_requests), and what is left is passed to the call as max_uses.
+        var remaining = O.MaxWebSearches - run.WebSearchCount;
+        if (remaining <= 0) return ($"Search limit reached ({O.MaxWebSearches}). Use what you have; do not invent company facts.", true, null);
 
         // Privacy: the query must never carry the candidate's name. Checked BEFORE anything leaves the machine.
         var foldedQuery = TextFold.Fold(query);
         if (CandidateNameTokens().Any(t => ClaimChecker.Has(foldedQuery, t)))
             return ("Query rejected: it contains the candidate's name. Search only company/posting information.", true, null);
 
-        _searches++;
-        var res = await searcher.SearchAsync(query, ct);
+        var res = await searcher.SearchAsync(query, Math.Min(remaining, O.MaxSearchesPerCall), ct);
         run.InputTokens += res.InputTokens;
         run.OutputTokens += res.OutputTokens;
         run.WebSearchCount += res.Requests;
@@ -305,10 +314,12 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
         return (sb.ToString(), false, null);
     }
 
+    private void CountInvalid(string tool) => _invalid[tool] = _invalid.GetValueOrDefault(tool) + 1;
+
     private (string, bool, AgentReport?) SaveReport(string argsJson, string jobText)
     {
         var (report, error) = AgentReport.Parse(argsJson);
-        if (report is null) { _invalidReports++; return (error!, true, null); }
+        if (report is null) { CountInvalid("save_report"); return (error!, true, null); }
 
         // The brief must rest on web results: keep only URLs that search_company really returned.
         var found = _sources.Select(s => s.Url).ToList();
@@ -316,14 +327,32 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
         if (urls.Count == 0) urls = found.Take(5).ToList();
         var brief = urls.Count == 0 ? new CompanyBrief(AgentReport.NoSources, []) : report.CompanyBrief with { Sources = urls };
 
-        var claims = ClaimChecker.Check(report, LoadCv() ?? "", jobText, O.TechTerms);
-        return ("Report saved.", false, report with { CompanyBrief = brief, UnverifiedClaims = claims });
+        // Claims are checked again with the letter; this pass (strengths only) is what survives if the letter never arrives.
+        _report = report with { CompanyBrief = brief, UnverifiedClaims = ClaimChecker.Check(report, LoadCv() ?? "", jobText, O.TechTerms) };
+        return ("Report saved. Now call save_cover_letter with the cover letter only.", false, null);
+    }
+
+    private (string, bool, AgentReport?) SaveCoverLetter(string argsJson, string jobText)
+    {
+        if (_report is null) return ("save_report has not succeeded yet. Call save_report first (without the cover letter), then save_cover_letter.", true, null);
+        var (letter, error) = AgentReport.ParseCoverLetter(argsJson);
+        if (letter is null) { CountInvalid("save_cover_letter"); return (error!, true, null); }
+
+        var full = _report with { CoverLetterDraft = letter };
+        return ("Cover letter saved.", false, full with { UnverifiedClaims = ClaimChecker.Check(full, LoadCv() ?? "", jobText, O.TechTerms) });
     }
 
     private async Task<AgentRun> FailAsync(AgentRun run, string error, CancellationToken ct)
     {
         run.Status = AgentRunStatus.Failed;
         run.Error = error;
+        if (_report is not null)
+        {
+            // The analysis was saved but the letter never was (invalid x N, step/time/budget limit...): keep the report, empty letter.
+            log.LogWarning("Agent run {RunId} failed after save_report; keeping the report without a cover letter. Reason: {Reason}", run.Id, error);
+            run.ReportJson = JsonSerializer.Serialize(_report with { CoverLetterDraft = "" }, AgentReport.Json);
+            run.Error = "Ön yazı oluşturulamadı; analiz raporu kaydedildi.";
+        }
         run.FinishedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         return run;
