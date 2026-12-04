@@ -47,7 +47,7 @@ public static class AgentEndpoints
     private static async Task<IResult> Latest(int id, JobRadarDbContext db, CancellationToken ct)
     {
         var run = await db.AgentRuns.Where(r => r.JobId == id).OrderByDescending(r => r.Id).FirstOrDefaultAsync(ct);
-        return Results.Json(run is null ? null : await ToDto(db, run, ct));
+        return run is null ? Results.NoContent() : Results.Ok(await ToDto(db, run, ct)); // 204: this job has no run yet
     }
 
     private static async Task<IResult> Get(int id, JobRadarDbContext db, CancellationToken ct)

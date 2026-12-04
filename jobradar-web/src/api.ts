@@ -44,7 +44,10 @@ async function readJson(res: Response): Promise<any> {
   try { return JSON.parse(text) } catch { return null }
 }
 
-async function call<T>(url: string, init?: RequestInit): Promise<T> {
+/** `orNull`: for "may not exist" endpoints, a 204 means "none" and resolves to null instead of an error. */
+async function call<T>(url: string, init?: RequestInit, orNull?: false): Promise<T>
+async function call<T>(url: string, init: RequestInit | undefined, orNull: true): Promise<T | null>
+async function call<T>(url: string, init?: RequestInit, orNull = false): Promise<T | null> {
   let res: Response
   try { res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } }) }
   catch { throw new Error(API_DOWN) } // network error
@@ -53,6 +56,7 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
     const body = await readJson(res)
     throw new Error(`İstek başarısız (${res.status})${typeof body?.error === 'string' ? ': ' + body.error : '.'}`)
   }
+  if (orNull && res.status === 204) return null
   const body = await readJson(res)
   if (body === null) throw new Error(`Sunucudan geçersiz yanıt geldi (${res.status}). Biraz sonra tekrar dene.`)
   return body as T
@@ -73,6 +77,6 @@ export const api = {
     patch<JobItem>(`/api/jobs/${id}/label`, { isNewGradFriendly, category, isSoftwareRole }),
   stats: () => call<Stats>('/api/stats'),
   startAgentRun: (jobId: number) => call<AgentRun>(`/api/jobs/${jobId}/agent-runs`, { method: 'POST' }),
-  latestAgentRun: (jobId: number) => call<AgentRun | null>(`/api/jobs/${jobId}/agent-runs/latest`),
+  latestAgentRun: (jobId: number) => call<AgentRun>(`/api/jobs/${jobId}/agent-runs/latest`, undefined, true),
   agentRun: (id: number) => call<AgentRun>(`/api/agent-runs/${id}`),
 }

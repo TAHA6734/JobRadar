@@ -58,4 +58,13 @@ public class RepoFilesTests
         Assert.Contains("n.toFixed(n < 1 ? 4 : 2)", labels);
         Assert.Contains("Asistan", File.ReadAllText(RepoFile("jobradar-web/src/components/StatusCard.tsx")));
     }
+
+    [Fact]
+    public void Latest_agent_run_answers_204_when_there_is_none_and_the_client_maps_204_to_null()
+    {
+        Assert.Contains("run is null ? Results.NoContent()", File.ReadAllText(RepoFile("src/JobRadar.API/AgentEndpoints.cs")));
+        var api = File.ReadAllText(RepoFile("jobradar-web/src/api.ts"));
+        Assert.Contains("orNull && res.status === 204", api);
+        Assert.Contains("agent-runs/latest`, undefined, true)", api);
+    }
 }
