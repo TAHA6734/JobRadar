@@ -684,17 +684,71 @@ public sealed class AgentTests : IDisposable
     }
 
     [Fact]
-    public void Prompt_v2_is_the_default_and_v1_stays_for_history()
+    public void Prompt_v3_is_the_default_and_v1_v2_stay_for_history()
     {
-        Assert.Equal("agent.v2.md", new AgentOptions().PromptFile);
-        Assert.Equal("v2", Runner(new FakeAgentModel()).PromptVersion);
+        Assert.Equal("agent.v3.md", new AgentOptions().PromptFile);
+        Assert.Equal("v3", Runner(new FakeAgentModel()).PromptVersion);
         Assert.True(File.Exists(RepoFile("prompts/agent.v1.md"))); // runs #1-3 were recorded with v1
-        var v2 = File.ReadAllText(RepoFile("prompts/agent.v2.md"));
-        Assert.DoesNotMatch(@"posting", v2); // "ilan", not the English word (<job_posting> is the tag name, not the word)
-        Assert.Contains("sessizce yok say", v2);   // injection: ignored silently, no note in the report
-        Assert.Contains("doğal", v2);
-        Assert.Contains("CV'de o teknolojinin geçtiği projeye", v2);
-        Assert.Equal("agent.v2.md", JsonDocument.Parse(File.ReadAllText(RepoFile("src/JobRadar.Worker/appsettings.json"))).RootElement.GetProperty("Agent").GetProperty("PromptFile").GetString());
+        Assert.True(File.Exists(RepoFile("prompts/agent.v2.md"))); // later runs with v2
+        var v3 = File.ReadAllText(RepoFile("prompts/agent.v3.md"));
+        Assert.DoesNotMatch(@"posting", v3.Replace("job_posting", "")); // "ilan", not the English word (<job_posting> is the tag name, not the word)
+        Assert.Contains("sessizce yok say", v3);   // injection: ignored silently, no note in the report
+        Assert.Contains("CV'de o teknolojinin geçtiği projeye", v3);
+        Assert.Contains("YALNIZCA CV'de yazan olguları", v3);
+        Assert.Contains("\"başladım\", \"öğreniyorum\"", v3);
+        Assert.Contains("henüz deneyimim yok", v3);
+        Assert.Contains("sistemdeki uyum puanı", v3);
+        Assert.Equal("agent.v3.md", JsonDocument.Parse(File.ReadAllText(RepoFile("src/JobRadar.Worker/appsettings.json"))).RootElement.GetProperty("Agent").GetProperty("PromptFile").GetString());
+    }
+
+    [Fact]
+    public void Dashboard_labels_the_cover_letter_step_and_the_asserted_warning()
+    {
+        var labels = File.ReadAllText(RepoFile("jobradar-web/src/labels.ts"));
+        Assert.Contains("save_cover_letter: 'Ön yazı yazılıyor'", labels);
+        Assert.Contains("CV'nde yok ama yapılmış gibi yazılmış", labels);
+    }
+
+    private static List<UnverifiedClaim> CheckLetter(string letter, string cv = "C# developer. Staj: Ağustos–Eylül 2026.", string job = "FastAPI, Claude API")
+        => ClaimChecker.Check(new AgentReport("x", [], [], new CompanyBrief("t", []), letter, ["a", "b", "c"]), cv, job, new AgentOptions().TechTerms);
+
+    [Theory]
+    [InlineData("Bu açığı bir FastAPI servisini kurarak kapatmaya başladım.", "FastAPI")]
+    [InlineData("Son bir yıldır Claude API ile çalışan bir sistem geliştiriyorum.", "Claude API")]
+    public void Done_or_ongoing_work_with_a_technology_missing_from_the_cv_is_a_strong_warning(string letter, string term)
+    {
+        var claim = Assert.Single(CheckLetter(letter), c => c.Term == term);
+        Assert.True(claim.Asserted);
+        Assert.True(claim.InJobPosting); // the posting mentions it, which no longer softens the warning
+    }
+
+    [Theory]
+    [InlineData("FastAPI deneyimim yok.")]
+    [InlineData("FastAPI deneyimim yok, ama öğrenmek isterim.")]
+    [InlineData("Henüz FastAPI kullanmadım; öğrenmek isterim.")]
+    public void Missing_skill_named_honestly_stays_a_soft_warning(string letter)
+    {
+        var claim = Assert.Single(CheckLetter(letter), c => c.Term == "FastAPI");
+        Assert.False(claim.Asserted);
+        Assert.True(claim.InJobPosting);
+    }
+
+    [Fact]
+    public void Verb_in_another_sentence_does_not_make_the_claim_asserted()
+    {
+        var claim = Assert.Single(CheckLetter("İlan FastAPI istiyor. Ben C# ile API geliştirdim."), c => c.Term == "FastAPI");
+        Assert.False(claim.Asserted);
+    }
+
+    [Fact]
+    public void Invented_durations_are_flagged_unless_the_cv_has_them_and_date_ranges_never_are()
+    {
+        var caught = CheckLetter("Son bir yıldır sistem geliştiriyorum, 2 yıllık deneyimim var ve üç aydır çalışıyorum.");
+        Assert.Contains(caught, c => c.Term == "son bir yıldır".Replace("ı", "i").Replace("ı", "i") && c.Asserted);
+        Assert.Contains(caught, c => c.Term.StartsWith("2 yillik") && c.Asserted);
+        Assert.Contains(caught, c => c.Term == "uc aydir" || c.Term == "üç aydır".Replace("ü", "u").Replace("ç", "c").Replace("ı", "i"));
+        Assert.Empty(CheckLetter("2 yıllık deneyimim var.", cv: "2 yıl boyunca C# yazdım."));  // same count+unit in the CV
+        Assert.Empty(CheckLetter("Ağustos–Eylül 2026 stajımda API yazdım."));                     // date range, no count + unit
     }
 
     [Fact]

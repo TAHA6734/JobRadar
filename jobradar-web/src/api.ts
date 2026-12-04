@@ -28,7 +28,7 @@ export interface AgentStep { index: number; toolName: string; argsJson: string; 
 export interface AgentReport {
   fitSummary: string; strengths: { claim: string; cvEvidence: string }[]; gaps: { skill: string; learningTip: string }[]
   companyBrief: { text: string; sources: string[] }; coverLetterDraft: string; interviewQuestions: string[]
-  unverifiedClaims: { term: string; where: string; inJobPosting: boolean }[] | null
+  unverifiedClaims: { term: string; where: string; inJobPosting: boolean; asserted?: boolean }[] | null
 }
 export interface AgentRun {
   id: number; jobId: number; status: AgentStatus; model: string; stepCount: number; inputTokens: number; outputTokens: number

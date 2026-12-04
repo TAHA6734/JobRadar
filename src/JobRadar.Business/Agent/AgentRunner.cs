@@ -328,7 +328,7 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
         var brief = urls.Count == 0 ? new CompanyBrief(AgentReport.NoSources, []) : report.CompanyBrief with { Sources = urls };
 
         // Claims are checked again with the letter; this pass (strengths only) is what survives if the letter never arrives.
-        _report = report with { CompanyBrief = brief, UnverifiedClaims = ClaimChecker.Check(report, LoadCv() ?? "", jobText, O.TechTerms) };
+        _report = report with { CompanyBrief = brief, UnverifiedClaims = ClaimChecker.Check(report, LoadCv() ?? "", jobText, O.TechTerms, O.ClaimVerbs) };
         return ("Report saved. Now call save_cover_letter with the cover letter only.", false, null);
     }
 
@@ -339,7 +339,7 @@ public partial class AgentRunner(JobRadarDbContext db, IAgentModel model, IWebSe
         if (letter is null) { CountInvalid("save_cover_letter"); return (error!, true, null); }
 
         var full = _report with { CoverLetterDraft = letter };
-        return ("Cover letter saved.", false, full with { UnverifiedClaims = ClaimChecker.Check(full, LoadCv() ?? "", jobText, O.TechTerms) });
+        return ("Cover letter saved.", false, full with { UnverifiedClaims = ClaimChecker.Check(full, LoadCv() ?? "", jobText, O.TechTerms, O.ClaimVerbs) });
     }
 
     private async Task<AgentRun> FailAsync(AgentRun run, string error, CancellationToken ct)

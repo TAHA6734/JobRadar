@@ -9,7 +9,8 @@ namespace JobRadar.Business.Agent;
 public record Strength(string Claim, string CvEvidence);
 public record Gap(string Skill, string LearningTip);
 public record CompanyBrief(string Text, List<string> Sources);
-public record UnverifiedClaim(string Term, string Where, bool InJobPosting);
+/// <summary>Asserted = written as done/ongoing work (first-person action verb in the same sentence) or an invented duration; stronger than the soft InJobPosting hint.</summary>
+public record UnverifiedClaim(string Term, string Where, bool InJobPosting, bool Asserted = false);
 
 public record AgentReport(
     string FitSummary, List<Strength> Strengths, List<Gap> Gaps, CompanyBrief CompanyBrief,
@@ -181,10 +182,11 @@ public record AgentReport(
 public static class ClaimChecker
 {
     // shortcut: only terms from AgentOptions.TechTerms are found (no synonyms/soft skills); extend the list when it misses something.
-    public static List<UnverifiedClaim> Check(AgentReport report, string cvText, string jobText, IEnumerable<string> terms)
+    public static List<UnverifiedClaim> Check(AgentReport report, string cvText, string jobText, IEnumerable<string> terms, IEnumerable<string>? verbs = null)
     {
         var cv = TextFold.Fold(cvText);
         var job = TextFold.Fold(jobText);
+        var verbRx = new Regex(@"(?<![\p{L}\p{N}])(?:" + string.Join("|", (verbs ?? new AgentOptions().ClaimVerbs).Select(v => Regex.Escape(TextFold.Fold(v)))) + @")(?![\p{L}\p{N}])", RegexOptions.CultureInvariant);
         var where = new (string Name, string Text)[]
         {
             ("coverLetterDraft", TextFold.Fold(report.CoverLetterDraft)),
@@ -197,10 +199,25 @@ public static class ClaimChecker
             if (aliases.Any(a => Has(cv, a))) continue;
             foreach (var (name, text) in where)
                 if (aliases.Any(a => Has(text, a)))
-                    found.Add(new UnverifiedClaim(aliases[0], name, aliases.Any(a => Has(job, a))));
+                {
+                    var asserted = SentenceRx.Split(text).Any(s => aliases.Any(a => Has(s, a)) && !SoftenerRx.IsMatch(s) && verbRx.IsMatch(s));
+                    found.Add(new UnverifiedClaim(aliases[0], name, aliases.Any(a => Has(job, a)), asserted));
+                }
         }
+        // Invented durations ("son bir yıldır", "2 yıllık deneyim"): flagged unless the same count+unit is in the CV. Date ranges never match (no count + unit).
+        foreach (var (name, text) in where)
+            foreach (var m in DurationRx.Matches(text).DistinctBy(m => m.Value))
+                if (!Regex.IsMatch(cv, @"(?<![\p{L}\p{N}])" + Regex.Escape(m.Groups["core"].Value)))
+                    found.Add(new UnverifiedClaim(m.Value, name, false, true));
         return found;
     }
+
+    private static readonly Regex SentenceRx = new(@"[.!?\n]+", RegexOptions.Compiled);
+    // "no experience / want to learn" context: the honest way to mention a missing skill.
+    private static readonly Regex SoftenerRx = new(@"deneyimim (?:yok|bulunmuyor)|ogrenmek isterim|henuz", RegexOptions.Compiled);
+    private const string Num = @"\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi";
+    private static readonly Regex DurationRx = new(
+        @"(?<![\p{L}\p{N}])(?:son\s+)?(?<core>(?:" + Num + @")\s+(?:yil|ay))(?:lik|dir)?(?:\s+deneyim)?(?![\p{L}\p{N}])", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static bool Has(string foldedText, string term) =>
         Regex.IsMatch(foldedText, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(TextFold.Fold(term))}(?![\p{{L}}\p{{N}}])");

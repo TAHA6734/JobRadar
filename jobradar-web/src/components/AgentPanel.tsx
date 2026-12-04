@@ -64,12 +64,12 @@ export default function AgentPanel({ jobId }: { jobId: number }) {
               <p className="max-w-[72ch]">{r.fitSummary}</p>
 
               {r.unverifiedClaims && r.unverifiedClaims.length > 0 && (
-                <div role="alert" className="border-l-2 border-staj pl-2">
-                  <p className="font-semibold text-staj">{T.unverified}</p>
+                <div role="alert" className={`border-l-2 pl-2 ${r.unverifiedClaims.some(c => c.asserted) ? 'border-fade' : 'border-staj'}`}>
+                  <p className={`font-semibold ${r.unverifiedClaims.some(c => c.asserted) ? 'text-fade' : 'text-staj'}`}>{T.unverified}</p>
                   <p className="text-dim">{T.unverifiedHint}</p>
                   <ul className="mt-1 flex flex-wrap gap-1.5">
                     {r.unverifiedClaims.map((c, i) => (
-                      <li key={i}><Tag tone={c.inJobPosting ? 'dim' : 'staj'}>{c.term} · {T.where[c.where] ?? c.where}{c.inJobPosting && ` · ${T.inPosting}`}</Tag></li>
+                      <li key={i}><Tag tone={c.asserted ? 'fade' : c.inJobPosting ? 'dim' : 'staj'}><span className={c.asserted ? 'font-semibold' : ''}>{c.term} · {T.where[c.where] ?? c.where}{c.asserted ? ` · ${T.assertedWarn}` : c.inJobPosting && ` · ${T.inPosting}`}</span></Tag></li>
                     ))}
                   </ul>
                 </div>

@@ -29,7 +29,7 @@ public class AgentOptions
     public int MaxDescriptionChars { get; set; } = 6000;
     public int PollSeconds { get; set; } = 10;
     /// <summary>File name under prompts/; version = the "vN" token.</summary>
-    public string PromptFile { get; set; } = "agent.v2.md";
+    public string PromptFile { get; set; } = "agent.v3.md";
 
     /// <summary>From user-secrets: path of cv.md (outside the repo, no contact details).</summary>
     public string CvPath { get; set; } = "";
@@ -43,8 +43,15 @@ public class AgentOptions
         "React", "Angular", "Vue", "TypeScript", "JavaScript", "Node.js|NodeJS", "Next.js", "Tailwind",
         "Java", "Spring", "Kotlin", "Swift", "Python", "Django", "Flask", "FastAPI", "Golang", "Rust", "C++", "PHP", "Laravel", "Ruby",
         "Docker", "Kubernetes|k8s", "Azure", "AWS", "GCP|Google Cloud", "Terraform", "CI/CD", "Jenkins", "GitHub Actions", "Linux",
-        "Kafka", "RabbitMQ", "gRPC", "GraphQL", "REST API|RESTful","Microservices|Mikroservis",
+        "Claude API|Anthropic API", "Kafka", "RabbitMQ", "gRPC", "GraphQL", "REST API|RESTful","Microservices|Mikroservis",
         "TensorFlow", "PyTorch", "Pandas", "Spark", "Airflow", "Power BI", "LLM", "RAG",
         "Unity", "Unreal", "Flutter", "Android", "iOS",
+    ];
+
+    /// <summary>First-person action verbs: a missing technology in the same sentence is written as done/ongoing work (strong warning). Folded matching, whole words.</summary>
+    public List<string> ClaimVerbs { get; set; } =
+    [
+        "geliştirdim", "geliştiriyorum", "kurdum", "kuruyorum", "kullandım", "kullanıyorum", "başladım", "başlıyorum", "çalışıyorum", "çalıştım",
+        "öğreniyorum", "yazdım", "yazıyorum", "uyguladım", "uyguluyorum", "entegre ettim", "entegre ediyorum", "tasarladım", "inşa ettim", "deneyimledim", "ürettim",
     ];
 }

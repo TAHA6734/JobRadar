@@ -43,6 +43,7 @@ export const AGENT_TEXT = {
   questions: 'Mülakat soruları',
   unverified: 'Doğrulanamayan iddia',
   unverifiedHint: 'Bu teknoloji CV\'nde geçmiyor; göndermeden önce metinden çıkar veya doğrula.',
+  assertedWarn: "CV'nde yok ama yapılmış gibi yazılmış",
   inPosting: 'ilanda geçiyor, büyük olasılıkla ilgi ifadesi',
   where: { coverLetterDraft: 'ön yazı', strengths: 'güçlü yanlar' } as Record<string, string>,
   tool: {
@@ -50,6 +51,7 @@ export const AGENT_TEXT = {
     read_cv: 'CV okunuyor',
     search_company: 'Şirket araştırılıyor',
     save_report: 'Rapor kaydediliyor',
+    save_cover_letter: 'Ön yazı yazılıyor',
     model_turn: 'Model yanıtı kesildi, yeniden deneniyor',
   } as Record<string, string>,
 }
