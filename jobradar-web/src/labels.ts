@@ -23,3 +23,33 @@ export const NON_SOFTWARE_TEXT = 'Yazılım dışı'
 export const CONFIDENCE_TEXT: Record<string, string> = { low: 'düşük güven', medium: 'orta güven', high: 'yüksek güven' }
 export const SOFTWARE_TEXT = 'Yazılım işi'
 export const CATEGORY_HEADING = { software: 'Kategori', nonSoftware: 'En yakın alan' }
+
+export const AGENT_TEXT = {
+  title: 'Başvuru Asistanı',
+  start: 'Başvuru Asistanı\'nı çalıştır',
+  restart: 'Yeniden çalıştır',
+  note: 'Taslak ve rapor üretir; başvuru göndermez, e-posta atmaz.',
+  pending: 'Sırada… (Worker çalışıyor mu?)',
+  running: 'Çalışıyor…',
+  failed: 'Çalıştırma başarısız',
+  strengths: 'Güçlü yanlar',
+  gaps: 'Eksikler',
+  company: 'Şirket özeti',
+  noSources: 'Kaynak bulunamadı — şirket özeti güvenilir değil.',
+  sources: 'Kaynaklar',
+  letter: 'Ön yazı taslağı',
+  copy: 'Kopyala',
+  copied: 'Kopyalandı',
+  questions: 'Mülakat soruları',
+  unverified: 'Doğrulanamayan iddia',
+  unverifiedHint: 'Bu teknoloji CV\'nde geçmiyor; göndermeden önce metinden çıkar veya doğrula.',
+  inPosting: 'ilanda geçiyor, büyük olasılıkla ilgi ifadesi',
+  where: { coverLetterDraft: 'ön yazı', strengths: 'güçlü yanlar' } as Record<string, string>,
+  tool: {
+    get_job_detail: 'İlan detayı okunuyor',
+    read_cv: 'CV okunuyor',
+    search_company: 'Şirket araştırılıyor',
+    save_report: 'Rapor kaydediliyor',
+    model_turn: 'Model yanıtı kesildi, yeniden deneniyor',
+  } as Record<string, string>,
+}

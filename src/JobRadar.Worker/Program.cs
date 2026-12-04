@@ -1,4 +1,7 @@
 using JobRadar.Business;
+using JobRadar.Business.Agent;
+using JobRadar.Entity;
+using Microsoft.EntityFrameworkCore;
 using JobRadar.Business.Classification;
 using JobRadar.Business.Eval;
 using JobRadar.Business.Llm;
@@ -25,6 +28,8 @@ builder.Services.AddOptions<FilterOptions>()
 
 builder.Services.AddOptions<LlmOptions>().Bind(builder.Configuration.GetSection(LlmOptions.Section));
 builder.Services.AddLlm();
+builder.Services.AddOptions<AgentOptions>().Bind(builder.Configuration.GetSection(AgentOptions.Section));
+builder.Services.AddAgent();
 builder.Services.AddDataAccess(builder.Configuration.GetConnectionString("JobRadarDb")
     ?? throw new InvalidOperationException("ConnectionStrings:JobRadarDb is missing"));
 builder.Services.AddJobCollection();
@@ -34,6 +39,10 @@ if (string.IsNullOrWhiteSpace(builder.Configuration[$"{GmailOptions.Section}:Cre
 else
     builder.Services.AddGmailCollection();
 builder.Services.AddHostedService<DailyCollectorWorker>();
+if (string.IsNullOrWhiteSpace(builder.Configuration["Llm:ApiKey"]))
+    Console.WriteLine("Llm:ApiKey is not set; Application Assistant worker disabled.");
+else
+    builder.Services.AddHostedService<AgentRunWorker>();
 
 var host = builder.Build();
 
@@ -71,6 +80,41 @@ if (args.Contains("classify"))
     foreach (var d in s.Dry) Console.WriteLine("candidate  " + d);
     Console.WriteLine($"{(dryRun ? "[dry-run] " : "")}candidates={s.Candidates} classified={s.Classified} failed={s.Failed} " +
                       $"budget-stopped={s.BudgetStopped} month-spend=${s.SpentThisMonthUsd:F4}");
+    return;
+}
+
+// Application Assistant for one job: -- assist --job N [--dry-run]
+if (args.Contains("assist"))
+{
+    var ji = Array.IndexOf(args, "--job");
+    if (ji < 0 || ji + 1 >= args.Length || !int.TryParse(args[ji + 1], out var jobId)) { Console.WriteLine("Usage: assist --job N [--dry-run]"); return; }
+    var dryRun = args.Contains("--dry-run");
+    using var scope = host.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<JobRadar.DataAccess.JobRadarDbContext>();
+    var ao = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AgentOptions>>().Value;
+    var job = await db.JobPostings.FirstOrDefaultAsync(j => j.Id == jobId);
+    if (job is null) { Console.WriteLine($"Job #{jobId} not found."); return; }
+    var spent = await AgentRunner.MonthToDateSpendAsync(db, DateTime.UtcNow, CancellationToken.None);
+    if (dryRun)
+    {
+        Console.WriteLine($"[dry-run] job #{job.Id} {job.Title} ({job.Company}) description={(job.Description?.Length ?? 0)} chars");
+        Console.WriteLine($"[dry-run] model={ao.Model} prompt={ao.PromptFile} cv={(File.Exists(ao.CvPath) ? "found" : "MISSING (Agent:CvPath)")} " +
+                          $"api-key={(string.IsNullOrWhiteSpace(host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<JobRadar.Business.Llm.LlmOptions>>().Value.ApiKey) ? "MISSING" : "set")}");
+        Console.WriteLine($"[dry-run] limits: steps={ao.MaxSteps} seconds={ao.MaxRunSeconds} searches={ao.MaxWebSearches}; month-spend=${spent:F4} of ${ao.MonthlyBudgetUsd:F2}");
+        return;
+    }
+    var run = new AgentRun { JobId = jobId, CreatedAt = DateTime.UtcNow };
+    db.AgentRuns.Add(run);
+    await db.SaveChangesAsync();
+    await AgentRunner.TryClaimAsync(db, run.Id, CancellationToken.None);
+    using var runScope = host.Services.CreateScope();
+    var done = await runScope.ServiceProvider.GetRequiredService<AgentRunner>().RunAsync(run.Id, CancellationToken.None);
+    var rdb = runScope.ServiceProvider.GetRequiredService<JobRadar.DataAccess.JobRadarDbContext>();
+    foreach (var st in await rdb.AgentSteps.Where(x => x.RunId == run.Id).OrderBy(x => x.Id).ToListAsync())
+        Console.WriteLine($"step {st.Index} {st.ToolName}{(st.IsError ? " [ERROR]" : "")} {st.ArgsJson} -> {st.ResultSummary}");
+    Console.WriteLine($"run #{done.Id} {done.Status} steps={done.StepCount} tokens={done.InputTokens}/{done.OutputTokens} searches={done.WebSearchCount} cost=${done.EstimatedCostUsd:F4}");
+    if (done.Error is not null) Console.WriteLine("Error: " + done.Error);
+    if (done.ReportJson is not null) Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(System.Text.Json.JsonDocument.Parse(done.ReportJson).RootElement, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     return;
 }
 

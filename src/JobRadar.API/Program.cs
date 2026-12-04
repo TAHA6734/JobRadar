@@ -15,6 +15,7 @@ var app = builder.Build();
 app.UseCors();
 app.MapJobEndpoints();
 app.MapStatsEndpoints();
+app.MapAgentEndpoints();
 app.Run();
 
 public partial class Program; // for WebApplicationFactory in tests

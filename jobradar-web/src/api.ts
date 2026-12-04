@@ -23,6 +23,18 @@ export interface Stats {
   gmailReauthRequired: boolean; llmSpentThisMonthUsd: number; llmBudgetUsd: number
 }
 
+export type AgentStatus = 'Pending' | 'Running' | 'Completed' | 'Failed'
+export interface AgentStep { index: number; toolName: string; argsJson: string; resultSummary: string; isError: boolean }
+export interface AgentReport {
+  fitSummary: string; strengths: { claim: string; cvEvidence: string }[]; gaps: { skill: string; learningTip: string }[]
+  companyBrief: { text: string; sources: string[] }; coverLetterDraft: string; interviewQuestions: string[]
+  unverifiedClaims: { term: string; where: string; inJobPosting: boolean }[] | null
+}
+export interface AgentRun {
+  id: number; jobId: number; status: AgentStatus; model: string; stepCount: number; inputTokens: number; outputTokens: number
+  webSearchCount: number; estimatedCostUsd: number; error: string | null; report: AgentReport | null; steps: AgentStep[]
+}
+
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json' } })
   if (!res.ok) {
@@ -46,4 +58,7 @@ export const api = {
   setLabel: (id: number, isNewGradFriendly: boolean | null, category: string | null, isSoftwareRole: boolean | null) =>
     patch<JobItem>(`/api/jobs/${id}/label`, { isNewGradFriendly, category, isSoftwareRole }),
   stats: () => call<Stats>('/api/stats'),
+  startAgentRun: (jobId: number) => call<AgentRun>(`/api/jobs/${jobId}/agent-runs`, { method: 'POST' }),
+  latestAgentRun: (jobId: number) => call<AgentRun | null>(`/api/jobs/${jobId}/agent-runs/latest`),
+  agentRun: (id: number) => call<AgentRun>(`/api/agent-runs/${id}`),
 }

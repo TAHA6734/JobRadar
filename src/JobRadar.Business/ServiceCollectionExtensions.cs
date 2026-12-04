@@ -35,6 +35,16 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>Registers the Application Assistant (Worker only: needs the API key). Bind AgentOptions and LlmOptions separately.</summary>
+    public static IServiceCollection AddAgent(this IServiceCollection services)
+    {
+        services.AddSingleton<Agent.AnthropicAgentModel>();
+        services.AddSingleton<Agent.IAgentModel>(sp => sp.GetRequiredService<Agent.AnthropicAgentModel>());
+        services.AddSingleton<Agent.IWebSearcher, Agent.AnthropicWebSearcher>();
+        services.AddScoped<Agent.AgentRunner>();
+        return services;
+    }
+
     /// <summary>Registers the LLM client, classifier and eval. Bind LlmOptions separately.</summary>
     public static IServiceCollection AddLlm(this IServiceCollection services)
     {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type FilterStatus, type JobDetail, type JobItem, type JobStatus } from '../api'
 import { STATUSES, STATUS_TEXT, OVERRIDE_TEXT, FILTER_TEXT, LLM_TEXT, NON_SOFTWARE_TEXT, CONFIDENCE_TEXT } from '../labels'
 import { Blip, JobBadges, Tag } from './Badges'
+import AgentPanel from './AgentPanel'
 
 const btn = 't rounded-sm border px-3 py-1 text-sm'
 const idle = 'border-line text-fg hover:border-dim'
@@ -62,6 +63,8 @@ export default function JobDetailPanel({ id, onClose, onChanged }: { id: number;
               </div>
             ) : <p className="text-sm text-dim">{LLM_TEXT.none}</p>}
           </section>
+
+          <AgentPanel jobId={j.id} />
 
           <section>
             <h3 className="mb-1.5 text-sm font-semibold">Başvuru durumu</h3>
